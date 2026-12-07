@@ -5,7 +5,12 @@
   </picture>
 </p>
 
-<p align="center"><b>A calm, cinematic YouTube client for Android TV.</b></p>
+<p align="center"><b>A calm, cinematic YouTube and YouTube Music client for Android TV.</b></p>
+
+<p align="center">
+  <a href="https://github.com/abdoatsss/tubio/releases/latest/download/Tubio.apk"><b>⬇ Download Tubio.apk</b></a> ·
+  <a href="https://github.com/abdoatsss/tubio/releases/latest">All downloads and release notes</a>
+</p>
 
 <p align="center">
   <img src="screenshots/home.jpg" alt="Home screen" width="100%">
@@ -22,6 +27,19 @@
   </tr>
 </table>
 
+## Music
+
+<p align="center">
+  <img src="screenshots/music.jpg" alt="Tubio Music: Listen Now with Quick Picks" width="100%">
+</p>
+
+Open the **♪** tab. Tubio Music is built for the remote:
+
+- **Listen Now, Explore, Library, Stats**, plus search for songs, artists, albums, videos and playlists.
+- **A full-screen song player** with Up Next, synced lyrics, speed and sleep timer.
+- **Hold OK** on anything to play next, add to the queue, save to a playlist, start a radio or jump to the artist.
+- **One sign-in.** The same QR code as the video side brings in your liked music and playlists.
+
 ## Features
 
 - **Feels like a streaming service.** Full-screen artwork, big titles and rows of cards floating over the picture.
@@ -34,15 +52,13 @@
 
 ## Install
 
-Download from [Releases](https://github.com/abdoatsss/tubio/releases/latest):
-
-| File | For |
+| Download | For |
 |---|---|
-| `Tubio.apk` | Everything (universal). **Fire TV / Downloader app:** `https://github.com/abdoatsss/tubio/releases/latest/download/Tubio.apk` |
-| `…_armeabi-v7a.apk` | Most TV boxes and sticks (smaller download) |
-| `…_arm64-v8a.apk` | Newer 64-bit devices |
+| [**Tubio.apk**](https://github.com/abdoatsss/tubio/releases/latest/download/Tubio.apk) | Any device (universal). Use this link in the **Downloader** app on Fire TV |
+| [Tubio-armv7.apk](https://github.com/abdoatsss/tubio/releases/latest/download/Tubio-armv7.apk) | Most TV boxes and sticks, smaller download |
+| [Tubio-arm64.apk](https://github.com/abdoatsss/tubio/releases/latest/download/Tubio-arm64.apk) | 64-bit devices |
 
-Android TV / Google TV 5.0 or newer. Tubio updates itself from GitHub Releases (Settings › About).
+Android TV / Google TV 8.0 or newer. Tubio updates itself from GitHub Releases (Settings › About).
 
 <details>
 <summary>Phone can't find the TV in the cast menu?</summary>
@@ -58,12 +74,13 @@ It was signed with a temporary key. Uninstall it once, then install the latest r
 
 ## Build
 
-JDK 17 and the Android SDK:
+JDK 21 and the Android SDK:
 
 ```bash
 git clone --recurse-submodules https://github.com/abdoatsss/tubio.git
 cd tubio
 git -C MediaServiceCore apply ../patches/MediaServiceCore.patch
+git -C SharedModules apply ../patches/SharedModules.patch
 ./gradlew :smarttubetv:assembleDebug
 ```
 
@@ -72,6 +89,8 @@ Debug builds install as `app.tubio.debug`, next to the official app. If playback
 ## Credits
 
 Tubio is an independent fork of [SmartTube](https://github.com/yuliskov/SmartTube). Its YouTube libraries ([MediaServiceCore](https://github.com/yuliskov/MediaServiceCore), [SharedModules](https://github.com/yuliskov/SharedModules)), player engine and most features come from SmartTube. Many thanks to [yuliskov](https://github.com/yuliskov) and all SmartTube contributors.
+
+The music engine (playback, YouTube Music access, lyrics) comes from Convx, GPL-3.0; see [music/LICENSE](music/LICENSE) and [music/NOTICE](music/NOTICE). Icons are from [Lucide](https://lucide.dev), ISC.
 
 ## Privacy
 

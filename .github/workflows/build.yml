@@ -1,11 +1,11 @@
-# Checks that pull requests and pushes to main still build. Produces a debug-signed APK
+# Checks that pull requests and pushes to master still build. Produces a debug-signed APK
 # (app.tubio.debug) as an artifact. No secrets are used here.
 name: Build
 
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [master, main]
 
 jobs:
   build:

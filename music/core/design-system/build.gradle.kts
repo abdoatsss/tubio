@@ -5,11 +5,6 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
-compose.resources {
-    packageOfResClass = "com.convx.music.designsystem.resources"
-    generateResClass = always
-}
-
 kotlin {
     android {
         namespace = "com.convx.shared.design.system"
@@ -23,15 +18,9 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            implementation(compose.components.resources)
             api(libs.compose.runtime)
-            api(libs.compose.foundation)
             api(libs.compose.ui)
             api(libs.compose.multiplatform.animation)
-            implementation(libs.coil.compose)
-        }
-        commonTest.dependencies {
-            implementation(kotlin("test"))
         }
     }
 }

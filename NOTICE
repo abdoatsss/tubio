@@ -15,6 +15,10 @@ The git submodules MediaServiceCore and SharedModules are SmartTube projects by 
 licensed under the MIT License (see the LICENSE file inside each submodule).
 
 -------------------------------------------------------------------------------------------------
+Tubio Music (music/) is based on Convx, licensed under the GNU GPL v3.0; see music/LICENSE and
+music/NOTICE. Its icons are from Lucide (ISC License, Copyright (c) Lucide Icons and Contributors).
+
+-------------------------------------------------------------------------------------------------
 Bundled third-party components (each keeps its own license, found in its directory):
   exoplayer-amzn-2.10.6/   ExoPlayer (Amazon port)        Apache License 2.0
   leanback-1.0.0/          AndroidX Leanback               Apache License 2.0
