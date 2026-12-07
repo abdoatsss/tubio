@@ -5,20 +5,20 @@
 
 package com.convx.music.ui.tubio
 
-import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
 import androidx.core.view.doOnPreDraw
 import androidx.lifecycle.lifecycleScope
-import com.convx.music.MainActivity
 import com.convx.music.R
 import com.convx.music.TubioMusicRuntime
 import com.convx.music.db.MusicDatabase
@@ -30,13 +30,13 @@ import com.convx.music.ui.tv.handleTvMediaKeyEvent
 import org.koin.android.ext.android.inject
 
 /**
- * Tubio Music: the Tubio-styled TV frontend over the Convx engine (player service, InnerTube,
- * library database, lyrics). Convx's own phone UI ([MainActivity]) stays reachable from
- * More for the long tail of settings and extras.
+ * Tubio Music: the native TV version of Tubio Desktop's music frontend, running on the Convx
+ * engine (player service, InnerTube, library database, lyrics).
  */
 class TubioMusicActivity : ComponentActivity() {
     private val database: MusicDatabase by inject()
     private val playbackServiceConnector: PlaybackServiceConnector by inject()
+    private val model: TubioViewModel by viewModels()
 
     internal var playerConnection by mutableStateOf<PlayerConnection?>(null)
         private set
@@ -54,10 +54,13 @@ class TubioMusicActivity : ComponentActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         pendingIntent = intent
 
-        val palette = TubioBridge.embeddedCallbacks?.paletteColors(this)
+        val colors = TubioColors.fromPalette(TubioBridge.embeddedCallbacks?.paletteColors(this))
         setContent {
-            TubioMusicTheme(palette) {
-                TubioMusicRoot(activity = this, database = database)
+            TubioDesignScale(colors) {
+                val actions = remember {
+                    TubioActions(this, lifecycleScope, model, TubioRepository(database), database) { playerConnection }
+                }
+                TubioRoot(this, model, actions)
             }
         }
         window.decorView.doOnPreDraw {
@@ -129,18 +132,8 @@ class TubioMusicActivity : ComponentActivity() {
         overridePendingTransition(R.anim.convx_page_pop_enter, R.anim.convx_page_pop_exit)
     }
 
-    /** Opens one of Convx's classic screens (settings, equalizer, stats...) on top of Tubio Music. */
-    internal fun openClassic(route: String) {
-        startActivity(classicIntent(this, route))
-    }
-
     companion object {
+        /** Used by the classic screens until they are removed. */
         const val EXTRA_CLASSIC_ROUTE = "app.tubio.music.extra.CLASSIC_ROUTE"
-
-        fun classicIntent(context: Context, route: String): Intent =
-            Intent(context, MainActivity::class.java)
-                .putExtra(TubioBridge.EXTRA_FROM_TUBIO, true)
-                .putExtra(EXTRA_CLASSIC_ROUTE, route)
-                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
     }
 }

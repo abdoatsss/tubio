@@ -5,289 +5,250 @@
 
 package com.convx.music.ui.tubio
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
-import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.rounded.Album
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Radio
-import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.material.icons.rounded.SmartDisplay
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
+import android.content.Context
+import android.os.SystemClock
+import android.util.Log
+import android.widget.Toast
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.navigation.NavController
-import com.convx.music.db.entities.Album
-import com.convx.music.db.entities.Artist
-import com.convx.music.db.entities.LocalItem
+import androidx.media3.common.Player
+import com.convx.music.db.MusicDatabase
 import com.convx.music.db.entities.Playlist
-import com.convx.music.db.entities.Song
+import com.convx.music.db.entities.PlaylistEntity
 import com.convx.music.extensions.toMediaItem
 import com.convx.music.models.MediaMetadata
-import com.convx.music.models.toMediaMetadata
 import com.convx.music.playback.PlayerConnection
 import com.convx.music.playback.queues.ListQueue
 import com.convx.music.playback.queues.YouTubeQueue
 import com.convx.music.ui.tv.TubioBridge
-import com.convx.music.ui.utils.albumRoute
-import com.convx.music.ui.utils.artistRoute
-import com.convx.music.ui.utils.localPlaylistRoute
-import com.convx.music.ui.utils.onlinePlaylistRoute
-import com.music.innertube.models.AlbumItem
-import com.music.innertube.models.ArtistItem
-import com.music.innertube.models.PlaylistItem
-import com.music.innertube.models.SongItem
+import com.music.innertube.YouTube
 import com.music.innertube.models.WatchEndpoint
-import com.music.innertube.models.YTItem
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import timber.log.Timber
 
-/** One row of the glass action popover. */
-data class TubioAction(val label: String, val icon: ImageVector, val run: () -> Unit)
+data class MenuAction(val label: String, val icon: TubioIcon, val checked: Boolean = false, val run: () -> Unit)
 
-/** A popover request: a title (the item) and its actions. */
-data class TubioMenu(val title: String, val subtitle: String?, val actions: List<TubioAction>)
+/** What floats above the current screen. Back closes it first. */
+sealed interface Overlay {
+    data class Menu(val title: String, val actions: List<MenuAction>) : Overlay
+    data class NamePlaylist(val onName: (String) -> Unit) : Overlay
+}
 
-/**
- * Everything a screen needs to act on content: open it, play it, or show its actions.
- * Provided once by [TubioMusicRoot].
- */
+/** Logs the time from pressing OK on a song until its audio starts. */
+private class StartTimer(private val player: Player, private val id: String) : Player.Listener {
+    private val pressed = SystemClock.elapsedRealtime()
+
+    override fun onEvents(player: Player, events: Player.Events) {
+        if (player.isPlaying && player.currentMediaItem?.mediaId == id) {
+            Log.i("TubioMusic", "audio start ${SystemClock.elapsedRealtime() - pressed} ms ($id)")
+            this.player.removeListener(this)
+        } else if (SystemClock.elapsedRealtime() - pressed > 60_000) {
+            this.player.removeListener(this)
+        }
+    }
+}
+
+/** Everything a screen does with content: open it, play it, or offer its actions. */
 class TubioActions(
-    private val nav: NavController,
-    private val player: () -> PlayerConnection?,
-    private val context: android.content.Context,
-    private val showMenu: (TubioMenu) -> Unit,
+    private val context: Context,
+    private val scope: CoroutineScope,
+    private val model: TubioViewModel,
+    val repository: TubioRepository,
+    private val database: MusicDatabase,
+    private val connection: () -> PlayerConnection?,
 ) {
-    val playerConnection: PlayerConnection? get() = player()
+    var overlay by mutableStateOf<Overlay?>(null)
+        private set
 
-    fun openYt(item: YTItem) {
-        when (item) {
-            is SongItem -> playSong(item.toMediaMetadata(), item.endpoint)
-            is AlbumItem -> nav.navigate(albumRoute(item.id, item.thumbnail))
-            is ArtistItem -> nav.navigate(artistRoute(item.id, item.thumbnail))
-            is PlaylistItem -> nav.navigate(
-                if (item.id.startsWith("LP")) localPlaylistRoute(item.id, item.thumbnail)
-                else onlinePlaylistRoute(item.id, item.title, item.thumbnail),
+    fun closeOverlay() {
+        if (overlay == null) return
+        overlay = null
+        model.top.focus.restore()
+    }
+
+    fun show(next: Overlay) {
+        overlay = next
+    }
+
+    private fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+
+    private fun attempt(block: suspend () -> Unit) {
+        scope.launch {
+            runCatching { block() }.onFailure {
+                Timber.e(it, "Tubio Music: action failed")
+                toast("That didn't work. Check the connection and try again.")
+            }
+        }
+    }
+
+    /** OK on an item. Songs start a radio from the song; lists use [playList]. */
+    fun open(item: MusicItem) {
+        when (item.kind) {
+            Kind.SONG, Kind.VIDEO -> item.song?.let(::playSong)
+            Kind.ARTIST -> model.push(Screen.Artist(item.id))
+            Kind.ALBUM -> model.push(Screen.Album(item.id))
+            Kind.PLAYLIST -> model.push(
+                if (item.local) Screen.LocalPlaylist(item.id, item.title) else Screen.Playlist(item.id),
             )
         }
     }
 
-    fun openLocal(item: LocalItem) {
-        when (item) {
-            is Song -> playSong(item.toMediaMetadata())
-            is Album -> nav.navigate(albumRoute(item.id, item.thumbnailUrl))
-            is Artist -> nav.navigate(artistRoute(item.id, item.thumbnailUrl))
-            is Playlist -> nav.navigate(localPlaylistRoute(item.id, item.thumbnailUrl))
+    fun playSong(song: MediaMetadata) {
+        val player = connection() ?: return
+        if (player.mediaMetadata.value?.id == song.id) {
+            player.play()
+        } else {
+            player.player.addListener(StartTimer(player.player, song.id))
+            player.playQueue(YouTubeQueue(WatchEndpoint(videoId = song.id), song), force = true)
         }
+        openPlayer()
     }
 
-    /** Plays a single song; tapping the song that is already playing opens Now Playing instead. */
-    fun playSong(song: MediaMetadata, endpoint: WatchEndpoint? = null) {
-        val connection = player() ?: return
-        if (connection.mediaMetadata.value?.id == song.id) {
-            openNowPlaying()
-            return
-        }
-        connection.playQueue(YouTubeQueue(endpoint ?: WatchEndpoint(videoId = song.id), song))
-        openNowPlaying()
-    }
-
-    /** Plays a list (album, playlist, library) starting at [index]. */
-    fun playList(title: String?, songs: List<MediaMetadata>, index: Int = 0, shuffle: Boolean = false) {
-        val connection = player() ?: return
+    /** Plays [tracks] as the queue, starting at [index]. */
+    fun playList(title: String?, tracks: List<MusicItem>, index: Int = 0, shuffle: Boolean = false) {
+        val player = connection() ?: return
+        var songs = tracks.mapNotNull { it.song }
         if (songs.isEmpty()) return
-        val ordered = if (shuffle) songs.shuffled() else songs
-        connection.playQueue(
-            ListQueue(title = title, items = ordered.map { it.toMediaItem() }, startIndex = if (shuffle) 0 else index),
-        )
-        openNowPlaying()
-    }
-
-    fun playEndpoint(endpoint: WatchEndpoint?, preload: MediaMetadata? = null) {
-        val connection = player() ?: return
-        endpoint ?: return
-        connection.playQueue(YouTubeQueue(endpoint, preload))
-        openNowPlaying()
-    }
-
-    fun openNowPlaying() {
-        if (nav.currentDestination?.route != TubioRoutes.NOW_PLAYING) {
-            nav.navigate(TubioRoutes.NOW_PLAYING) { launchSingleTop = true }
+        var start = tracks.getOrNull(index)?.song?.let(songs::indexOf)?.coerceAtLeast(0) ?: 0
+        if (shuffle) {
+            songs = songs.shuffled()
+            start = 0
         }
+        player.player.addListener(StartTimer(player.player, songs[start].id))
+        player.playQueue(ListQueue(title, songs.map { it.toMediaItem() }, start), force = true)
+        openPlayer()
     }
 
-    fun navigate(route: String) = nav.navigate(route) { launchSingleTop = true }
+    fun openPlayer() = model.push(Screen.Player)
 
-    /** Long-press menu for a song. */
-    fun songMenu(song: MediaMetadata) {
+    fun startRadio(song: MediaMetadata) {
+        val player = connection() ?: return
+        if (player.mediaMetadata.value?.id == song.id) {
+            player.startRadioSeamlessly()
+            toast("Radio started")
+        } else {
+            player.playQueue(YouTubeQueue.radio(song), force = true)
+        }
+        openPlayer()
+    }
+
+    fun watchVideo(videoId: String) {
+        TubioBridge.openVideoInTubio(context, videoId)
+    }
+
+    /** Hold-OK menu. [queueIndex] is set for rows of the Up Next list. */
+    fun menu(item: MusicItem, queueIndex: Int? = null) {
+        val song = item.song
         val actions = buildList {
-            add(TubioAction("Play", Icons.Rounded.PlayArrow) { playSong(song) })
-            add(TubioAction("Play next", Icons.AutoMirrored.Rounded.PlaylistPlay) {
-                player()?.playNext(song.toMediaItem())
-            })
-            add(TubioAction("Add to queue", Icons.AutoMirrored.Rounded.QueueMusic) {
-                player()?.addToQueue(song.toMediaItem())
-            })
-            add(TubioAction("Start radio", Icons.Rounded.Radio) {
-                player()?.playQueue(YouTubeQueue.radio(song))
-                openNowPlaying()
-            })
-            song.artists.firstOrNull { it.id != null }?.let { artist ->
-                add(TubioAction("Go to ${artist.name}", Icons.Rounded.Person) {
-                    nav.navigate(artistRoute(artist.id!!, null))
+            if (song != null) {
+                add(MenuAction("Play", TubioIcon.Play) {
+                    if (queueIndex != null) connection()?.playQueueItem(queueIndex) else playSong(song)
                 })
-            }
-            song.album?.let { album ->
-                add(TubioAction("Go to album", Icons.Rounded.Album) { nav.navigate(albumRoute(album.id, null)) })
-            }
-            if (!song.isLocalFile) {
-                add(TubioAction("Watch video in Tubio", Icons.Rounded.SmartDisplay) {
-                    TubioBridge.openVideoInTubio(context, song.id)
+                add(MenuAction("Play next", TubioIcon.ListNext) {
+                    connection()?.playNext(song.toMediaItem())
+                    toast("Plays next")
                 })
+                add(MenuAction("Add to queue", TubioIcon.ListAdd) {
+                    connection()?.addToQueue(song.toMediaItem())
+                    toast("Added to queue")
+                })
+                if (queueIndex != null) {
+                    add(MenuAction("Remove from queue", TubioIcon.Remove) { connection()?.removeQueueItem(queueIndex) })
+                }
+                add(MenuAction("Save to playlist", TubioIcon.Save) { saveToPlaylist(song) })
+                add(MenuAction("Start radio", TubioIcon.Radio) { startRadio(song) })
+                song.artists.firstOrNull { it.id != null }?.let { artist ->
+                    add(MenuAction("Go to ${artist.name}", TubioIcon.Artist) { model.push(Screen.Artist(artist.id!!)) })
+                }
+                song.album?.let { album ->
+                    add(MenuAction("Go to album", TubioIcon.Album) { model.push(Screen.Album(album.id)) })
+                }
+                if (!song.isLocalFile) add(MenuAction("Watch video in Tubio", TubioIcon.Video) { watchVideo(song.id) })
+            } else {
+                add(MenuAction("Open", TubioIcon.Album) { open(item) })
+                if (item.kind != Kind.ARTIST) {
+                    add(MenuAction("Play", TubioIcon.Play) {
+                        attempt { playList(item.title, repository.albumTracks(item)) }
+                    })
+                    add(MenuAction("Shuffle", TubioIcon.Shuffle) {
+                        attempt { playList(item.title, repository.albumTracks(item), shuffle = true) }
+                    })
+                    add(MenuAction("Add to queue", TubioIcon.ListAdd) {
+                        attempt {
+                            val songs = repository.albumTracks(item).mapNotNull { it.song?.toMediaItem() }
+                            connection()?.addToQueue(songs)
+                            toast("Added to queue")
+                        }
+                    })
+                } else {
+                    add(MenuAction("Play", TubioIcon.Play) {
+                        attempt { playList(item.title, repository.artist(item.id).topSongs) }
+                    })
+                }
             }
         }
-        showMenu(TubioMenu(song.title, song.artists.joinToString { it.name }, actions))
+        show(Overlay.Menu(item.title, actions))
     }
 
-    fun ytMenu(item: YTItem) {
-        when (item) {
-            is SongItem -> songMenu(item.toMediaMetadata())
-            is AlbumItem -> showMenu(
-                TubioMenu(
-                    item.title, item.artists?.joinToString { it.name },
-                    listOf(
-                        TubioAction("Open album", Icons.Rounded.Album) { openYt(item) },
-                        TubioAction("Play", Icons.Rounded.PlayArrow) {
-                            playEndpoint(WatchEndpoint(playlistId = item.playlistId))
-                        },
-                    ),
-                ),
-            )
-            is PlaylistItem -> showMenu(
-                TubioMenu(
-                    item.title, item.author?.name,
-                    listOfNotNull(
-                        TubioAction("Open playlist", Icons.AutoMirrored.Rounded.QueueMusic) { openYt(item) },
-                        item.playEndpoint?.let { e -> TubioAction("Play", Icons.Rounded.PlayArrow) { playEndpoint(e) } },
-                        item.shuffleEndpoint?.let { e -> TubioAction("Shuffle", Icons.Rounded.Shuffle) { playEndpoint(e) } },
-                        item.radioEndpoint?.let { e -> TubioAction("Start radio", Icons.Rounded.Radio) { playEndpoint(e) } },
-                    ),
-                ),
-            )
-            is ArtistItem -> showMenu(
-                TubioMenu(
-                    item.title, null,
-                    listOfNotNull(
-                        TubioAction("Open artist", Icons.Rounded.Person) { openYt(item) },
-                        item.shuffleEndpoint?.let { e -> TubioAction("Shuffle", Icons.Rounded.Shuffle) { playEndpoint(e) } },
-                        item.radioEndpoint?.let { e -> TubioAction("Start radio", Icons.Rounded.Radio) { playEndpoint(e) } },
-                    ),
-                ),
-            )
+    fun saveToPlaylist(song: MediaMetadata) {
+        attempt {
+            val local = withContext(Dispatchers.IO) { database.playlistsByCreateDateAsc().first() }
+                .filter { it.playlist.isEditable }
+            val remote = if (repository.signedIn) {
+                repository.library().playlists.filter { it.editable && !it.local }
+            } else {
+                emptyList()
+            }
+            val actions = buildList {
+                add(MenuAction("New playlist", TubioIcon.Plus) {
+                    show(Overlay.NamePlaylist { name -> createPlaylist(name, song) })
+                })
+                remote.forEach { playlist ->
+                    add(MenuAction(playlist.title, TubioIcon.Playlists) {
+                        attempt {
+                            YouTube.addToPlaylist(playlist.id, song.id).getOrThrow()
+                            toast("Saved to ${playlist.title}")
+                        }
+                    })
+                }
+                local.reversed().forEach { playlist ->
+                    add(MenuAction(playlist.playlist.name, TubioIcon.Playlists) { addTo(playlist, song) })
+                }
+            }
+            show(Overlay.Menu("Save to playlist", actions))
         }
     }
 
-    fun localMenu(item: LocalItem) {
-        when (item) {
-            is Song -> songMenu(item.toMediaMetadata())
-            else -> openLocal(item)
+    private fun addTo(playlist: Playlist, song: MediaMetadata) {
+        attempt {
+            withContext(Dispatchers.IO) {
+                if (database.checkInPlaylist(playlist.id, song.id) == 0) {
+                    database.insert(song)
+                    database.addSongToPlaylist(playlist, listOf(song.id))
+                    playlist.playlist.browseId?.let { YouTube.addToPlaylist(it, song.id) }
+                }
+            }
+            toast("Saved to ${playlist.playlist.name}")
+        }
+    }
+
+    fun createPlaylist(name: String, song: MediaMetadata? = null) {
+        attempt {
+            val entity = PlaylistEntity(name = name, bookmarkedAt = java.time.LocalDateTime.now(), isLocal = true)
+            val created = withContext(Dispatchers.IO) {
+                database.insert(entity)
+                database.playlist(entity.id).first()
+            }
+            if (song != null && created != null) addTo(created, song) else toast("Playlist created")
+            model.refresh("library") { repository.library() }
         }
     }
 }
 
 val LocalTubioActions = staticCompositionLocalOf<TubioActions> { error("No TubioActions") }
-
-/** Subtitle line for a remote item: artists / author. Nothing invented. */
-fun YTItem.tubioSubtitle(): String? = when (this) {
-    is SongItem -> artists.joinToString { it.name }
-    is AlbumItem -> listOfNotNull(artists?.joinToString { it.name }, year?.toString()).joinToString(" · ")
-    is PlaylistItem -> author?.name ?: songCountText
-    is ArtistItem -> null
-}
-
-fun YTItem.tubioArtShape(): TubioArtShape = if (this is ArtistItem) TubioArtShape.Circle else TubioArtShape.Square
-
-fun YTItem.tubioPlaceholderKind(): String = when (this) {
-    is SongItem -> "song"
-    is AlbumItem -> "album"
-    is ArtistItem -> "artist"
-    is PlaylistItem -> "playlist"
-}
-
-/**
- * The glass action popover (Tubio's player-menu pattern): dark glass panel, small-caps header,
- * plain rows, the focused row becomes a white pill.
- */
-@Composable
-fun TubioMenuPopover(menu: TubioMenu, onDismiss: () -> Unit) {
-    val colors = LocalTubioColors.current
-    val first = remember { FocusRequester() }
-    androidx.activity.compose.BackHandler(onBack = onDismiss)
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(Color(0x99000000)),
-        contentAlignment = Alignment.CenterEnd,
-    ) {
-        Column(
-            Modifier
-                .padding(end = 72.dp)
-                .width(420.dp)
-                .background(colors.glassFill, TubioShapes.panel)
-                .border(1.dp, colors.glassStroke, TubioShapes.panel)
-                .padding(16.dp),
-        ) {
-            Text(
-                menu.title.uppercase(),
-                style = TubioType.caption,
-                color = colors.textSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 16.dp, top = 6.dp, end = 16.dp),
-            )
-            if (!menu.subtitle.isNullOrBlank()) {
-                Text(
-                    menu.subtitle,
-                    style = TubioType.callout,
-                    color = colors.textTertiary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
-                )
-            }
-            menu.actions.forEachIndexed { index, action ->
-                TubioPill(
-                    text = action.label,
-                    icon = action.icon,
-                    glass = false,
-                    style = TubioType.body,
-                    onClick = {
-                        onDismiss()
-                        action.run()
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .then(if (index == 0) Modifier.focusRequester(first) else Modifier),
-                )
-            }
-        }
-    }
-    LaunchedEffect(menu) { runCatching { first.requestFocus() } }
-}
