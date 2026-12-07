@@ -100,6 +100,8 @@ output-metadata.json
 
 # Binary files and core dumps
 /core
+# core/ is a source module directory, not a core dump
+!/core/
 /core.*
 *.so
 *.bin
