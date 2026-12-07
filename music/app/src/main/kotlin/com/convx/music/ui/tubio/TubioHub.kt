@@ -230,7 +230,7 @@ private fun LazyListScope.homeContent(actions: TubioActions, home: Load<HomeData
         }
     }
     items(data.shelves.size, key = { "shelf/$it" }) { index ->
-        ShelfRow("home/${data.shelves[index].title}", data.shelves[index])
+        ShelfRow("home/${data.shelves[index].title}", data.shelves[index], defaultFirst = data.quickPicks.isEmpty() && index == 0)
     }
 }
 

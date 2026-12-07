@@ -108,9 +108,10 @@ class TubioRepository(private val database: MusicDatabase) {
             picks = (picks + shelves.flatMap { it.items }.filter { it.isTrack }).distinctBy { it.id }.take(QUICK_PICKS)
         }
         if (picks.size < QUICK_PICKS) {
-            val charts = YouTube.getChartsPage().getOrNull()?.sections.orEmpty()
+            // A brand-new guest often gets only playlists on Home: fill up with what is trending.
+            val trending = YouTube.browse("FEmusic_explore", null).getOrNull()?.items.orEmpty()
                 .flatMap { it.items }.filterIsInstance<SongItem>().map { it.toItem() }
-            picks = (picks + charts).distinctBy { it.id }.take(QUICK_PICKS)
+            picks = (picks + trending).distinctBy { it.id }.take(QUICK_PICKS)
         }
 
         val recent = history(24)

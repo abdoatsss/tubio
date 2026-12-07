@@ -5,6 +5,7 @@
 
 package com.convx.music.utils
 
+import androidx.datastore.preferences.core.edit
 import android.net.ConnectivityManager
 
 import androidx.media3.common.PlaybackException
@@ -369,6 +370,14 @@ object YTPlayerUtils {
         requireYouTube: Boolean = false,
         preferAac: Boolean = false,
     ): Result<PlaybackData> {
+        // The guest id is requested once at start-up. Without it YouTube answers anonymous requests
+        // with "confirm you're not a bot", so ask again if that first request never succeeded.
+        if (YouTube.visitorData.isNullOrBlank()) {
+            YouTube.visitorData().onSuccess { id ->
+                YouTube.visitorData = id
+                context?.dataStore?.edit { it[com.convx.music.constants.VisitorDataKey] = id }
+            }
+        }
         if (context != null) {
             // Honor selected quality only when Saavn is enabled.
             val forceSelectedQuality = context.dataStore.get(EnableSaavnStreamingKey, false) &&
