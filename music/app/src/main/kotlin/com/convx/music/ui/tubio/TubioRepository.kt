@@ -8,6 +8,7 @@ package com.convx.music.ui.tubio
 import com.convx.music.db.MusicDatabase
 import com.convx.music.db.entities.ArtistEntity
 import com.convx.music.models.toMediaMetadata
+import com.convx.music.ui.tv.TubioBridge
 import com.music.innertube.YouTube
 import com.music.innertube.SearchFilter
 import com.music.innertube.models.AlbumItem
@@ -72,7 +73,17 @@ data class CollectionData(
 /** Everything the screens show, read from InnerTube and the Convx library database. */
 class TubioRepository(private val database: MusicDatabase) {
 
-    val signedIn: Boolean get() = YouTube.cookie?.contains("SAPISID") == true
+    /** The Tubio profile's TV account, when it is signed in. */
+    private val account: TubioBridge.AccountProvider?
+        get() = TubioBridge.account?.takeIf { it.isSignedIn() }
+
+    /** A YouTube Music web session saved by earlier versions. */
+    private val webSession: Boolean get() = YouTube.cookie?.contains("SAPISID") == true
+
+    val signedIn: Boolean get() = account != null || webSession
+
+    private fun <T> TubioBridge.AccountProvider.attempt(fallback: T, call: TubioBridge.AccountProvider.() -> T): T =
+        runCatching { call() }.onFailure { Timber.w(it, "Tubio account") }.getOrDefault(fallback)
 
     private suspend fun history(limit: Int): List<MusicItem> =
         database.events().first().asSequence().map { it.song }.distinctBy { it.id }
@@ -141,17 +152,22 @@ class TubioRepository(private val database: MusicDatabase) {
 
     suspend fun library(): LibraryData = withContext(Dispatchers.IO) {
         coroutineScope {
-            val signedIn = signedIn
+            val tv = account
+            val web = tv == null && webSession
             val remoteLiked = async {
-                if (signedIn) YouTube.playlist("LM").getOrNull()?.songs?.map { it.toItem() } else null
+                when {
+                    tv != null -> tv.attempt(emptyList()) { likedSongs() }.map { it.toSong() }
+                    web -> YouTube.playlist("LM").getOrNull()?.songs?.map { it.toItem() }.orEmpty()
+                    else -> emptyList()
+                }
             }
             val remotePlaylists = async {
-                if (!signedIn) {
-                    emptyList()
-                } else {
-                    YouTube.library("FEmusic_liked_playlists").getOrNull()?.items.orEmpty()
+                when {
+                    tv != null -> tv.attempt(emptyList()) { playlists() }.map { it.toPlaylist() }
+                    web -> YouTube.library("FEmusic_liked_playlists").getOrNull()?.items.orEmpty()
                         .filterIsInstance<PlaylistItem>().filterNot { it.id == "LM" || it.id == "SE" }
                         .map { it.toItem() }
+                    else -> emptyList()
                 }
             }
             val localLiked = database.likedSongsByCreateDateAsc().first().asReversed().map { it.toItem() }
@@ -160,11 +176,34 @@ class TubioRepository(private val database: MusicDatabase) {
             val remoteIds = remote.map { it.id }.toSet()
             LibraryData(
                 signedIn = signedIn,
-                liked = (localLiked + remoteLiked.await().orEmpty()).distinctBy { it.id },
+                liked = (localLiked + remoteLiked.await()).distinctBy { it.id },
                 playlists = remote + local.filter { it.playlist.browseId !in remoteIds }.map { it.toItem() },
                 recent = history(30),
             )
         }
+    }
+
+    suspend fun accountPlaylist(id: String, title: String): CollectionData = withContext(Dispatchers.IO) {
+        val tracks = checkNotNull(account) { "Sign in to open this playlist." }
+            .playlistTracks(id).map { it.toSong() }.distinctBy { it.id }
+        CollectionData(
+            title = title,
+            eyebrow = if (tracks.size == 1) "1 song" else "${tracks.size} songs",
+            thumb = tracks.firstOrNull()?.thumb,
+            artistName = null,
+            artistId = null,
+            year = null,
+            tracks = tracks,
+        )
+    }
+
+    /** Mirrors a like to the Tubio account; the local library is updated by the player. */
+    suspend fun likeOnAccount(videoId: String, liked: Boolean) = withContext(Dispatchers.IO) {
+        account?.attempt(Unit) { setLiked(videoId, liked) }
+    }
+
+    suspend fun addToAccountPlaylist(playlistId: String, videoId: String) = withContext(Dispatchers.IO) {
+        checkNotNull(account).addToPlaylist(playlistId, videoId)
     }
 
     suspend fun stats(): StatsData = withContext(Dispatchers.IO) {
@@ -290,6 +329,7 @@ class TubioRepository(private val database: MusicDatabase) {
     }
 
     suspend fun albumTracks(item: MusicItem): List<MusicItem> = when {
+        item.account -> accountPlaylist(item.id, item.title).tracks
         item.local -> localPlaylist(item.id, item.title).tracks
         item.kind == Kind.ALBUM -> album(item.id).tracks
         else -> playlist(item.id).tracks
@@ -311,6 +351,7 @@ class TubioRepository(private val database: MusicDatabase) {
         if (stored == null) database.insert(entity)
         val next = entity.toggleLike()
         database.update(next)
+        data.channelId?.let { channel -> account?.attempt(Unit) { setSubscribed(channel, next.bookmarkedAt != null) } }
         next.bookmarkedAt != null
     }
 

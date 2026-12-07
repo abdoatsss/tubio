@@ -128,6 +128,8 @@ public class MainApplication extends MultiDexApplication implements Configuratio
             }
         });
 
+        TubioBridge.setAccount(new TubioMusicAccount());
+
         TubioMusicLauncher.setBridge(new TubioMusicLauncher.Bridge() {
             @Override
             public boolean openMusic(@NonNull Context context, String videoId, String playlistId) {

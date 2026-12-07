@@ -29,6 +29,35 @@ object TubioBridge {
         fun paletteColors(context: Context): IntArray?
     }
 
+    /** One song or playlist of the Tubio account. */
+    data class AccountItem(
+        val id: String,
+        val title: String,
+        val subtitle: String,
+        val thumbnail: String?,
+        val durationSeconds: Int,
+    )
+
+    /**
+     * The account of the current Tubio profile (TV QR sign-in). Its tokens are only accepted by
+     * Tubio's TV client, so the host app does these calls. Everything below [openSignIn] blocks on
+     * the network and must run off the main thread.
+     */
+    interface AccountProvider {
+        fun isSignedIn(): Boolean
+        fun openSignIn(context: Context)
+        fun likedSongs(): List<AccountItem>
+        fun playlists(): List<AccountItem>
+        fun playlistTracks(playlistId: String): List<AccountItem>
+        fun setLiked(videoId: String, liked: Boolean)
+        fun addToPlaylist(playlistId: String, videoId: String)
+        fun setSubscribed(channelId: String, subscribed: Boolean)
+    }
+
+    @JvmStatic
+    @Volatile
+    var account: AccountProvider? = null
+
     const val EXTRA_FROM_TUBIO = "app.tubio.extra.FROM_TUBIO"
     const val EXTRA_TUBIO_PACKAGE = "app.tubio.extra.TUBIO_PACKAGE"
     const val EXTRA_VIDEO_ID = "app.tubio.extra.VIDEO_ID"

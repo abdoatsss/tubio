@@ -116,7 +116,7 @@ fun PlayerScreen(model: TubioViewModel, connection: PlayerConnection?, onBack: (
                 tint = if (liked) colors.liked else colors.textPrimary,
                 filled = liked,
                 key = "pl/like",
-            ) { connection.toggleLike() }
+            ) { actions.toggleLike(song.id, liked) }
             TubioCircle(TubioIcon.Radio, key = "pl/radio") { actions.startRadio(song) }
             TubioCircle(TubioIcon.Save, key = "pl/save") { actions.saveToPlaylist(song) }
         }

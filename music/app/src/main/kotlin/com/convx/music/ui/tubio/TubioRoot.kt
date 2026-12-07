@@ -111,10 +111,6 @@ private fun ScreenContent(screen: Screen, model: TubioViewModel, connection: Pla
     val repository = actions.repository
     when (screen) {
         Screen.Player -> PlayerScreen(model, connection, onBack)
-        Screen.SignIn -> SignInScreen {
-            listOf("home", "library", "explore").forEach(model::drop)
-            onBack()
-        }
         else -> Box(Modifier.fillMaxSize()) {
             // The page runs underneath the rail and the mini player, so the D-pad cannot find it
             // from them by geometry. They are pointed at it, and it returns to where it was left.
@@ -131,8 +127,14 @@ private fun ScreenContent(screen: Screen, model: TubioViewModel, connection: Pla
                         LaunchedEffect(key) { model.refresh(key) { repository.localPlaylist(screen.id, screen.title) } }
                         CollectionScreen(model, key, { repository.localPlaylist(screen.id, screen.title) }, onBack)
                     }
+                    is Screen.AccountPlaylist -> CollectionScreen(
+                        model,
+                        "account/${screen.id}",
+                        { repository.accountPlaylist(screen.id, screen.title) },
+                        onBack,
+                    )
                     is Screen.MoodPage -> MoodScreen(model, screen, onBack)
-                    Screen.Player, Screen.SignIn -> Unit
+                    Screen.Player -> Unit
                 }
             }
             Rail(model, connection, page, Modifier.align(Alignment.CenterStart))
@@ -187,7 +189,7 @@ private fun Rail(model: TubioViewModel, connection: PlayerConnection?, page: Foc
             RailButton(TubioIcon.Playlists, "rail/playlists", page) { model.selectTab(HubTab.LIBRARY) }
             Spacer(Modifier.height(42.dp))
             RailButton(TubioIcon.Compass, "rail/explore", page) { model.selectTab(HubTab.EXPLORE) }
-            RailButton(TubioIcon.Artist, "rail/account", page) { model.push(Screen.SignIn) }
+            RailButton(TubioIcon.Artist, "rail/account", page) { actions.signIn() }
         }
     }
 }

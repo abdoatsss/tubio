@@ -127,9 +127,19 @@ public abstract class LeanbackActivity extends MotherActivity {
 
     @Override
     public void finishReally() {
-        // Mandatory line. Fix un-proper view order (especially for playback view).
-        getViewManager().startParentView(this);
+        if (returnsToCaller()) {
+            // Just close: Android goes back to the screen that opened this one.
+            getViewManager().removeTop(this);
+        } else {
+            // Mandatory line. Fix un-proper view order (especially for playback view).
+            getViewManager().startParentView(this);
+        }
         super.finishReally();
+    }
+
+    /** True for a screen opened from outside the video app's own screens, e.g. from Tubio Music. */
+    protected boolean returnsToCaller() {
+        return false;
     }
 
     private void finishTheApp() {

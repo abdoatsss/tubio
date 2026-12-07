@@ -33,10 +33,10 @@ enum class SearchChip(val label: String) {
 sealed interface Screen {
     data object Hub : Screen
     data object Player : Screen
-    data object SignIn : Screen
     data class Artist(val id: String) : Screen
     data class Album(val id: String) : Screen
     data class Playlist(val id: String) : Screen
+    data class AccountPlaylist(val id: String, val title: String) : Screen
     data class LocalPlaylist(val id: String, val title: String) : Screen
     data class MoodPage(val title: String, val browseId: String, val params: String?) : Screen
 }

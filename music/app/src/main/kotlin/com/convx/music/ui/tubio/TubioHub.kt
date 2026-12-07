@@ -299,7 +299,8 @@ fun HintStrip(text: String, action: String, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        TText(text, tubioText(13f), Modifier.weight(1f), color = LocalTubioColors.current.textSecondary, maxLines = 2)
+        // The button comes first so Down from the tabs lands on it.
         TubioPill(action, icon = TubioIcon.SignIn, key = "hint/$action", onClick = onClick)
+        TText(text, tubioText(13f), Modifier.weight(1f), color = LocalTubioColors.current.textSecondary, maxLines = 2)
     }
 }

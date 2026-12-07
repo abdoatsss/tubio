@@ -132,7 +132,7 @@ fun LazyListScope.libraryContent(model: TubioViewModel, actions: TubioActions, s
             HintStrip(
                 "Sign in with Google to sync your Liked Songs and YouTube playlists into Tubio Music.",
                 "Sign in",
-            ) { model.push(Screen.SignIn) }
+            ) { actions.signIn() }
         }
     }
     if (data.liked.isNotEmpty()) {

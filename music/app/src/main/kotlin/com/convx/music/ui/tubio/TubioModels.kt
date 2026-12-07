@@ -10,6 +10,7 @@ import com.convx.music.db.entities.Playlist
 import com.convx.music.db.entities.Song
 import com.convx.music.models.MediaMetadata
 import com.convx.music.models.toMediaMetadata
+import com.convx.music.ui.tv.TubioBridge
 import com.music.innertube.models.AlbumItem
 import com.music.innertube.models.ArtistItem
 import com.music.innertube.models.PlaylistItem
@@ -32,6 +33,8 @@ data class MusicItem(
     /** Stored in the local database (local playlists). */
     val local: Boolean = false,
     val editable: Boolean = false,
+    /** A playlist of the signed-in Tubio account, read through the host app. */
+    val account: Boolean = false,
 ) {
     val isTrack: Boolean get() = song != null
     val durationText: String? get() = song?.duration?.takeIf { it > 0 }?.let { formatClock(it.toLong()) }
@@ -90,4 +93,23 @@ fun Playlist.toItem(): MusicItem = MusicItem(
     playlistId = playlist.browseId,
     local = true,
     editable = playlist.isEditable,
+)
+
+fun TubioBridge.AccountItem.toSong(): MusicItem = MediaMetadata(
+    id = id,
+    title = title,
+    // The TV client's second line reads "Artist • views • age".
+    artists = listOf(MediaMetadata.Artist(id = null, name = subtitle.substringBefore('•').trim())),
+    duration = durationSeconds,
+    thumbnailUrl = thumbnail,
+).toItem()
+
+fun TubioBridge.AccountItem.toPlaylist(): MusicItem = MusicItem(
+    id = id,
+    kind = Kind.PLAYLIST,
+    title = title,
+    subtitle = subtitle,
+    thumb = thumbnail,
+    editable = true,
+    account = true,
 )

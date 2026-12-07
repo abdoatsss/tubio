@@ -44,6 +44,7 @@ class TubioMusicActivity : ComponentActivity() {
     /** Latest intent the Compose root has not consumed yet (bridge extras, deep links). */
     internal var pendingIntent by mutableStateOf<Intent?>(null)
 
+    private var actions: TubioActions? = null
     private var activityStarted = false
     private var pendingBind: Runnable? = null
 
@@ -59,6 +60,7 @@ class TubioMusicActivity : ComponentActivity() {
             TubioDesignScale(colors) {
                 val actions = remember {
                     TubioActions(this, lifecycleScope, model, TubioRepository(database), database) { playerConnection }
+                        .also { actions = it }
                 }
                 TubioRoot(this, model, actions)
             }
@@ -86,6 +88,11 @@ class TubioMusicActivity : ComponentActivity() {
             pendingBind = bind
             window.decorView.postDelayed(bind, 32L)
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        actions?.refreshAccount()
     }
 
     override fun onStop() {

@@ -97,7 +97,11 @@ class TubioActions(
             Kind.ARTIST -> model.push(Screen.Artist(item.id))
             Kind.ALBUM -> model.push(Screen.Album(item.id))
             Kind.PLAYLIST -> model.push(
-                if (item.local) Screen.LocalPlaylist(item.id, item.title) else Screen.Playlist(item.id),
+                when {
+                    item.local -> Screen.LocalPlaylist(item.id, item.title)
+                    item.account -> Screen.AccountPlaylist(item.id, item.title)
+                    else -> Screen.Playlist(item.id)
+                },
             )
         }
     }
@@ -139,6 +143,20 @@ class TubioActions(
             player.playQueue(YouTubeQueue.radio(song), force = true)
         }
         openPlayer()
+    }
+
+    /** Tubio's own TV sign-in (QR code and device code). */
+    fun signIn() {
+        val provider = TubioBridge.account ?: return
+        if (provider.isSignedIn()) toast("Signed in with your Tubio profile") else provider.openSignIn(context)
+    }
+
+    /** Called when music mode comes back to the front, for example from signing in. */
+    fun refreshAccount() = model.refresh("library") { repository.library() }
+
+    fun toggleLike(videoId: String, liked: Boolean) {
+        connection()?.toggleLike()
+        scope.launch { repository.likeOnAccount(videoId, !liked) }
     }
 
     fun watchVideo(videoId: String) {
@@ -215,7 +233,11 @@ class TubioActions(
                 remote.forEach { playlist ->
                     add(MenuAction(playlist.title, TubioIcon.Playlists) {
                         attempt {
-                            YouTube.addToPlaylist(playlist.id, song.id).getOrThrow()
+                            if (playlist.account) {
+                                repository.addToAccountPlaylist(playlist.id, song.id)
+                            } else {
+                                YouTube.addToPlaylist(playlist.id, song.id).getOrThrow()
+                            }
                             toast("Saved to ${playlist.title}")
                         }
                     })
