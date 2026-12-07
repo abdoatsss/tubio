@@ -38,7 +38,6 @@ import com.convx.music.db.MusicDatabase
 import com.convx.music.db.entities.FormatEntity
 import com.convx.music.db.entities.SongEntity
 import com.convx.music.ui.utils.resize
-import com.convx.music.constants.AutoDownloadOnLikeKey
 import com.convx.music.constants.SaveDownloadsToMusicFolderKey
 import com.convx.music.utils.YTPlayerUtils
 import com.convx.music.utils.enumPreference
@@ -58,16 +57,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
-import com.convx.music.applecanvas.AppleMusicCanvasProvider
-import com.convx.music.utils.SpotifyCanvasLookup
-import com.convx.music.canvas.AppleMusicArtistBackgroundProvider
-import com.convx.music.constants.CanvasSource
-import com.convx.music.constants.CanvasSourceKey
-import com.convx.music.ui.player.normalizeCanvasArtistName
-import com.convx.music.ui.player.normalizeCanvasSongTitle
 import com.convx.music.utils.dataStore
-import com.convx.music.convxcanvas.ConvxCanvasProvider
-import com.convx.music.canvas.TidalCanvasProvider
 import java.util.Locale
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -87,7 +77,6 @@ class DownloadUtil(
     private val connectivityManager = context.getSystemService<ConnectivityManager>()!!
     private val audioQuality by enumPreference(context, AudioQualityKey, AudioQuality.AUTO)
     private val songUrlCache = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Long>>()
-    private val autoDownloadRequests = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val appContext: Context = context
     private val pendingUpgrades = java.util.concurrent.ConcurrentHashMap<String, FormatEntity>()
 
@@ -98,67 +87,6 @@ class DownloadUtil(
     private val downloadStateLock = Any()
     // Merge callbacks that arrive while the initial index is loading.
     private var initialIndexChanges: MutableMap<String, Download?>? = mutableMapOf()
-
-    init {
-        scope.launch {
-            appContext.dataStore.data
-                .map { it[AutoDownloadOnLikeKey] ?: false }
-                .distinctUntilChanged()
-                .collectLatest { enabled ->
-                    if (!enabled) return@collectLatest
-
-                    var known: Set<String>? = null
-                    database.likedSongIds().collect { ids ->
-                        val current = ids.toSet()
-                        val previous = known
-                        known = current
-                        if (previous == null) return@collect
-
-                        for (songId in current - previous) {
-                            queueAutoDownload(songId)
-                        }
-                    }
-                }
-        }
-    }
-
-    fun onSongLiked(song: SongEntity) {
-        if (song.liked) queueAutoDownload(song.id)
-    }
-
-    private fun queueAutoDownload(songId: String) {
-        scope.launch {
-            if (!appContext.dataStore.get(AutoDownloadOnLikeKey, false)) return@launch
-            if (!autoDownloadRequests.add(songId)) return@launch
-
-            val existing = runCatching { downloadManager.downloadIndex.getDownload(songId) }.getOrNull()
-            when (existing?.state) {
-                Download.STATE_QUEUED,
-                Download.STATE_DOWNLOADING,
-                Download.STATE_COMPLETED,
-                Download.STATE_RESTARTING -> {
-                    autoDownloadRequests.remove(songId)
-                    return@launch
-                }
-            }
-
-            runCatching {
-                val title = database.songTitle(songId).orEmpty()
-                DownloadService.sendAddDownload(
-                    appContext,
-                    ExoDownloadService::class.java,
-                    DownloadRequest.Builder(songId, songId.toUri())
-                        .setCustomCacheKey(songId)
-                        .setData(title.toByteArray())
-                        .build(),
-                    false,
-                )
-            }.onFailure {
-                autoDownloadRequests.remove(songId)
-                Timber.e(it, "Auto-download on like failed for $songId")
-            }
-        }
-    }
 
     private val dataSourceFactory =
         ResolvingDataSource.Factory(
@@ -254,7 +182,6 @@ class DownloadUtil(
 
             upsert(updatedSong)
             prefetchThumbnail(updatedSong.thumbnailUrl)
-            cacheCanvas(mediaId, playbackData)
         }
     }
 
@@ -270,50 +197,6 @@ class DownloadUtil(
             .diskCachePolicy(CachePolicy.ENABLED)
             .build()
         SingletonImageLoader.get(appContext).enqueue(request)
-    }
-
-    private fun cacheCanvas(mediaId: String, playbackData: YTPlayerUtils.PlaybackData) {
-        scope.launch {
-            val sourceName = appContext.dataStore.data
-                .map { it[CanvasSourceKey] ?: CanvasSource.AUTO.name }
-                .first()
-            val canvasSource = CanvasSource.entries.firstOrNull { it.name == sourceName } ?: CanvasSource.AUTO
-
-            val storefront = Locale.getDefault().country.lowercase(Locale.ROOT).takeIf { it.length == 2 } ?: "us"
-            val requestedTitle = playbackData.videoDetails?.title.orEmpty()
-            val requestedArtist = playbackData.videoDetails?.author.orEmpty()
-            val title = normalizeCanvasSongTitle(requestedTitle)
-            val artist = normalizeCanvasArtistName(requestedArtist)
-
-            val canvasUrl = when (canvasSource) {
-                CanvasSource.AUTO ->
-                    SpotifyCanvasLookup.getBySongArtist(appContext, requestedTitle, requestedArtist)?.preferredAnimationUrl
-                        ?: AppleMusicCanvasProvider.getBySongArtist(title, artist, "", storefront)?.preferredAnimationUrl
-                        ?: ConvxCanvasProvider.getBySongArtist(title, artist)?.preferredAnimationUrl
-                        ?: TidalCanvasProvider.getBySongArtist(title, artist, "")?.preferredAnimationUrl
-                CanvasSource.APPLE_MUSIC ->
-                    AppleMusicCanvasProvider.getBySongArtist(title, artist, "", storefront)?.preferredAnimationUrl
-                CanvasSource.CONVX -> ConvxCanvasProvider.getBySongArtist(title, artist)?.preferredAnimationUrl
-                CanvasSource.TIDAL -> TidalCanvasProvider.getBySongArtist(title, artist, "")?.preferredAnimationUrl
-                CanvasSource.SPOTIFY ->
-                    SpotifyCanvasLookup.getBySongArtist(appContext, requestedTitle, requestedArtist)?.preferredAnimationUrl
-            } ?: return@launch
-
-            val dataSpec = DataSpec.Builder()
-                .setUri(canvasUrl.toUri())
-                .setKey("$mediaId#canvas")
-                .setFlags(DataSpec.FLAG_ALLOW_CACHE_FRAGMENTATION)
-                .build()
-            val dataSource = CacheDataSource.Factory()
-                .setCache(downloadCache)
-                .setUpstreamDataSourceFactory(DefaultDataSource.Factory(appContext))
-                .createDataSource()
-
-            currentCoroutineContext().ensureActive()
-            runCatching { CacheWriter(dataSource, dataSpec, null, null).cache() }
-                .onSuccess { Timber.tag("CanvasDownload").d("Successfully cached canvas for $mediaId") }
-                .onFailure { Timber.tag("CanvasDownload").e(it, "Failed to cache canvas for $mediaId") }
-        }
     }
 
     private fun downloadStreamUrl(playbackData: YTPlayerUtils.PlaybackData): String = when {
@@ -363,7 +246,6 @@ class DownloadUtil(
                         download: Download,
                         finalException: Exception?,
                     ) {
-                        autoDownloadRequests.remove(download.request.id)
                         publishDownload(download.request.id, download)
 
                         if (download.state == Download.STATE_FAILED) {
@@ -412,7 +294,6 @@ class DownloadUtil(
                     override fun onDownloadRemoved(downloadManager: DownloadManager, download: Download) {
                         songUrlCache.remove(download.request.id)
                         DownloadDuplicates.unregister(download.request.id)
-                        autoDownloadRequests.remove(download.request.id)
                         publishDownload(download.request.id, null)
                     }
                 }

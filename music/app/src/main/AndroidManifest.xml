@@ -55,14 +55,7 @@
             android:name="org.apache.http.legacy"
             android:required="false" />
 
-        <activity
-            android:name=".ui.screens.CrashActivity"
-            android:exported="false"
-            android:theme="@style/Theme.Convx"
-            android:excludeFromRecents="true"
-            android:process=":crash" />
-
-        <!-- Tubio Music: the Tubio-styled TV frontend (opened from Tubio's Music tab) -->
+        <!-- Tubio Music, opened from Tubio's Music tab -->
         <activity
             android:name=".ui.tubio.TubioMusicActivity"
             android:exported="false"
@@ -71,113 +64,10 @@
             android:theme="@style/Theme.Convx"
             android:windowSoftInputMode="adjustNothing" />
 
-        <activity
-            android:name=".WelcomeActivity"
-            android:exported="false"
-            android:theme="@style/Theme.Convx.Starting" />
-
-        <activity
-            android:name=".MainActivity"
-            android:exported="true"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
-            android:supportsPictureInPicture="true"
-            android:launchMode="singleTop"
-            android:theme="@style/Theme.Convx"
-            android:windowSoftInputMode="adjustResize">
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />
-                <action android:name="android.intent.action.MUSIC_PLAYER" />
-
-                <category android:name="android.intent.category.APP_MUSIC" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-
-            <!-- Listen Together invite link (HTTPS App Link - works after APK installation verification) -->
-            <intent-filter android:autoVerify="true">
-                <action android:name="android.intent.action.VIEW" />
-
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-
-                <data android:scheme="https" />
-                <data android:host="vivimusic-listen-together.onrender.com" />
-                <data android:pathPrefix="/listen" />
-            </intent-filter>
-
-            <!-- Party invite: convx://party/CODE -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-
-                <data android:scheme="convx" />
-                <data android:host="party" />
-            </intent-filter>
-
-            <!-- General Convx scheme for direct deep links (convx://watch?v=..., convx://playlist?list=..., etc.) -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />
-
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-
-                <data android:scheme="convx" />
-            </intent-filter>
-
-            <!-- Custom scheme for direct opens from browser (works in ALL browsers) -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-
-                <data android:scheme="vivimusic" />
-                <data android:host="listen" />
-            </intent-filter>
-
-            <meta-data
-                android:name="android.app.shortcuts"
-                android:resource="@xml/shortcuts" />
-        </activity>
-
-        <activity
-            android:name=".core.updater.UpdateInstallActivity"
-            android:exported="false"
-            android:excludeFromRecents="true"
-            android:theme="@style/Theme.Convx" />
-
-        <receiver
-            android:name=".core.updater.UpdateInstallReceiver"
-            android:exported="false" />
-
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"
             android:foregroundServiceType="dataSync"
             tools:node="merge" />
-
-        <provider
-            android:name=".MusicFileProvider"
-            android:authorities="${applicationId}.FileProvider"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/music_provider_paths" />
-        </provider>
-
-        <provider
-            android:name="com.dpi.DensityScaler"
-            android:authorities="${applicationId}.com.dpi.DensityScaler"
-            android:enabled="true"
-            android:exported="false" />
-
-        <activity
-            android:name="com.yalantis.ucrop.UCropActivity"
-            android:exported="false"
-            android:theme="@style/Theme.AppCompat.Light.NoActionBar" />
 
         <service
             android:name=".playback.MusicService"
@@ -217,80 +107,6 @@
         <meta-data
             android:name="com.google.android.gms.car.application"
             android:resource="@xml/automotive_app_desc" />
-        <!-- Music Widget -->
-        <receiver
-            android:name=".widget.MusicWidgetReceiver"
-            android:exported="true"
-            android:label="@string/widget_music_player">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="com.convx.music.widget.PLAY_PAUSE" />
-                <action android:name="com.convx.music.widget.LIKE" />
-                <action android:name="com.convx.music.widget.UPDATE_WIDGET" />
-            </intent-filter>
-
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/music_widget_info" />
-        </receiver>
-
-        <!-- Per-widget configuration screen (APPWIDGET_CONFIGURE) -->
-        <activity
-            android:name=".widget.WidgetConfigActivity"
-            android:exported="true"
-            android:excludeFromRecents="true"
-            android:theme="@style/Theme.Convx">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
-            </intent-filter>
-        </activity>
-
-        <!-- Now Playing Widget (Apple Music styled, row + square + wide) -->
-        <receiver
-            android:name=".widget.NowPlayingWidgetReceiver"
-            android:exported="true"
-            android:label="@string/widget_now_playing">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="com.convx.music.widget.UPDATE_WIDGET" />
-            </intent-filter>
-
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/now_playing_widget_info" />
-        </receiver>
-
-        <!-- Lyrics Widget -->
-        <receiver
-            android:name=".widget.LyricsWidgetReceiver"
-            android:exported="true"
-            android:label="@string/widget_lyrics">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="com.convx.music.widget.UPDATE_WIDGET" />
-            </intent-filter>
-
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/lyrics_widget_info" />
-        </receiver>
-
-        <!-- Turntable Widget -->
-        <receiver
-            android:name=".widget.TurntableWidgetReceiver"
-            android:exported="true"
-            android:label="@string/widget_turntable">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="com.convx.music.widget.TURNTABLE_PLAY_PAUSE" />
-                <action android:name="com.convx.music.widget.TURNTABLE_LIKE" />
-                <action android:name="com.convx.music.widget.UPDATE_TURNTABLE_WIDGET" />
-            </intent-filter>
-
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/turntable_widget_info" />
-        </receiver>
 
     </application>
 

@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="back_to_tubio">Back to Tubio</string>
-    <string name="open_in_tubio">Watch video in Tubio</string>
-    <string name="tv_collapse_player">Back</string>
-    <string name="tv_login_hint">Use the remote or a connected keyboard/mouse to sign in, or paste your YouTube Music cookie in Account settings.</string>
-</resources>

@@ -30,10 +30,6 @@ import com.convx.music.library.PendingPlaylistDeletionRepository
 import com.convx.music.library.PlaylistDisplayPreferencesRepository
 import com.convx.music.library.PlaylistRepository
 import com.convx.music.library.RoomPlaylistRepository
-import com.convx.music.search.RoomSearchHistoryRepository
-import com.convx.music.search.SearchHistoryRepository
-import com.convx.music.search.DataStoreSearchHistorySettingsRepository
-import com.convx.music.search.SearchHistorySettingsRepository
 import com.convx.music.jam.JamManager
 import com.convx.music.listentogether.ListenTogetherClient
 import com.convx.music.listentogether.ListenTogetherManager
@@ -47,12 +43,6 @@ import com.convx.music.utils.NetworkConnectivityObserver
 import com.convx.music.utils.SyncUtils
 import com.convx.music.utils.dataStore
 import com.convx.music.utils.get
-import com.convx.music.widget.ConvxWidgetManager
-import com.convx.storage.data.EncryptedNetworkServerStore
-import com.convx.storage.data.NetworkMusicRepository
-import com.convx.storage.domain.NetworkServerStore
-import com.convx.music.ui.screens.wrapped.WrappedAudioService
-import com.convx.music.ui.screens.wrapped.WrappedManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -83,8 +73,6 @@ val androidAppDependenciesModule = module {
         val context: Context = androidContext()
         SimpleCache(context.filesDir.resolve("download"), NoOpCacheEvictor(), get())
     }
-    single<NetworkServerStore> { EncryptedNetworkServerStore(androidContext()) }
-    single { NetworkMusicRepository(get()) }
     single { NetworkConnectivityObserver(androidContext()) }
     single { RoomHistoryLocalDataSource(get()) }
     single<HistoryLocalDataSource> { get<RoomHistoryLocalDataSource>() }
@@ -101,10 +89,6 @@ val androidAppDependenciesModule = module {
     single<PendingPlaylistDeletionRepository> {
         DataStorePendingPlaylistDeletionRepository(androidContext())
     }
-    single<SearchHistoryRepository> { RoomSearchHistoryRepository(get()) }
-    single<SearchHistorySettingsRepository> {
-        DataStoreSearchHistorySettingsRepository(androidContext())
-    }
     single { ListenTogetherPlayerConnectionBridge() }
     single { ListenTogetherClient(androidContext()) }
     single { ListenTogetherManager(get(), androidContext(), get()) }
@@ -114,8 +98,6 @@ val androidAppDependenciesModule = module {
     single { SyncUtils(androidContext(), get(), get(), get()) }
     single { EqualizerService() }
     single { EQProfileRepository(androidContext()) }
-    single { WrappedManager(get(), androidContext()) }
-    single { WrappedAudioService(androidContext()) }
     single {
         DownloadUtil(
             context = androidContext(),
@@ -127,6 +109,5 @@ val androidAppDependenciesModule = module {
         )
     }
     single { MediaLibrarySessionCallback(androidContext(), get(), get()) }
-    single { ConvxWidgetManager(androidContext(), get()) }
     factory { PlaybackServiceConnector(ValueProvider { getKoin().get() }, get()) }
 }

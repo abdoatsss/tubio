@@ -183,7 +183,6 @@ dependencies {
     implementation(libs.concurrent.futures)
 
     implementation(libs.activity)
-    implementation(libs.androidx.navigation.compose)
     implementation(libs.datastore)
     implementation(libs.mmkv.legacy)
     implementation(libs.webkit)
@@ -192,84 +191,47 @@ dependencies {
     implementation(libs.compose.foundation)
     implementation(libs.compose.ui)
     implementation(libs.compose.ui.util)
-    implementation(libs.compose.ui.tooling)
     implementation(libs.compose.animation)
-    implementation(libs.compose.reorderable)
 
     implementation(libs.viewmodel)
-    implementation(libs.viewmodel.compose)
 
     implementation(libs.material3)
-    implementation(libs.androidx.adaptive)
-    implementation(libs.androidx.adaptive.layout)
-    implementation(libs.androidx.adaptive.navigation)
-    implementation(libs.palette)
-    implementation(libs.materialKolor)
 
-    implementation(libs.appcompat)
-    implementation(libs.exifinterface)
 
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
     implementation(libs.coil.gif)
     implementation(libs.coil.svg)
 
-    implementation(libs.ucrop)
 
-    implementation(libs.shimmer)
 
-    implementation(libs.haze)
-    implementation(libs.haze.materials)
 
-    // Apple-Music-style karaoke lyrics: per-syllable timing, background/accompaniment
-    // lines, and left/right alignment for duets. Same renderer the reference app uses --
-    // writing this by hand is ~1400 lines of text layout and interruptible scroll.
-    implementation(libs.accompanist.lyrics.ui)
-    implementation(libs.accompanist.lyrics.core)
 
     implementation(libs.media3)
     implementation(libs.media3.session)
     implementation(libs.media3.hls)
-    implementation(libs.media3.ui)
     implementation(libs.media3.okhttp)
     // FFmpeg audio decoder fallback for local files the platform MediaCodec can't
     // decode (e.g. ALAC — no AOSP device ships a decoder for it). Only engages when
     // the platform has no decoder for a format; every existing decode path is untouched.
     implementation(libs.nextlib.media3ext)
 
-    // Google Cast excluded in single unified Tubio APK
-
     implementation(libs.room.runtime)
-    implementation(libs.kuromoji.ipadic)
-    // Vendored: JitPack serves an empty 295-byte jar for com.github.promeG:tinypinyin:2.0.3
-    // (upstream build broke), so the real jar (compiled from v2.0.3 sources) + its
-    // aho-corasick dep live in app/libs. Do not switch back to libs.tinypinyin.
-    implementation(files("libs/tinypinyin-2.0.3.jar", "libs/ahocorasick-0.3.0.jar"))
     ksp(libs.room.compiler)
     implementation(libs.room.ktx)
 
     implementation(libs.apache.lang3)
 
     implementation(libs.koin.android)
-    implementation(libs.koin.androidx.compose)
-    implementation(libs.jsoup)
 
     implementation(project(":innertube"))
     implementation(project(":lyrics-data"))
     implementation(project(":integrations"))
-    implementation(project(":spotify"))
-    implementation(project(":artwork"))
-    implementation(project(":network-storage"))
-    implementation(project(":canvas"))
     implementation(project(":playback-core"))
-    implementation(project(":playback-presentation"))
     implementation(project(":history-core"))
     implementation(project(":listen-together-core"))
     implementation(project(":library-core"))
-    implementation(project(":search-core"))
     implementation(project(":design-system"))
-    implementation(project(":spine"))
-    implementation(project(":hig"))
 
 
     implementation(libs.ktor.client.core)
@@ -284,13 +246,7 @@ dependencies {
 
     coreLibraryDesugaring(libs.desugaring)
     implementation(libs.timber)
-    implementation(libs.smoothCorner)
-    implementation(libs.lottie.compose)
-    implementation(libs.androidx.material.icons.extended.v178)
-    implementation(libs.work.runtime.ktx)
-    implementation(libs.androidx.core.splashscreen)
 
-    implementation(libs.jetpackSfSymbols)
 
     // Smart analysis ONNX models (Beat This + Open-Unmix vocal separator)
     implementation(libs.onnxruntime)

@@ -131,9 +131,4 @@ class TubioMusicActivity : ComponentActivity() {
         @Suppress("DEPRECATION")
         overridePendingTransition(R.anim.convx_page_pop_enter, R.anim.convx_page_pop_exit)
     }
-
-    companion object {
-        /** Used by the classic screens until they are removed. */
-        const val EXTRA_CLASSIC_ROUTE = "app.tubio.music.extra.CLASSIC_ROUTE"
-    }
 }

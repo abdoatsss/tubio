@@ -42,7 +42,6 @@ import com.convx.music.constants.TidalQuality
 import com.convx.music.constants.TidalQualityKey
 import com.convx.music.utils.tidal.TidalService
 import com.convx.music.utils.tidal.TidalTrack
-import com.music.spine.ModuleManager
 import org.json.JSONArray
 import com.convx.music.utils.cipher.CipherDeobfuscator
 import com.convx.music.utils.YTPlayerUtils.MAIN_CLIENT
@@ -374,74 +373,6 @@ object YTPlayerUtils {
             // Honor selected quality only when Saavn is enabled.
             val forceSelectedQuality = context.dataStore.get(EnableSaavnStreamingKey, false) &&
                 context.dataStore.get(ForceSelectedQualityKey, false)
-
-            if (!forceStandardAudio && !requireYouTube) {
-                Timber.tag(TAG).d("═══ SPINE INTERCEPT START ═══ videoId=$videoId")
-                val enabledModulesJson = context.dataStore.get(EnabledModulesKey, "[]")
-                val moduleSourcesJson = context.dataStore.get(ModuleSourcesKey, "[]")
-                val moduleSettingsJson = context.dataStore.get(ModuleSettingsKey, "{}")
-                Timber.tag(TAG).d("  enabledModules: $enabledModulesJson")
-                Timber.tag(TAG).d("  moduleSources: $moduleSourcesJson")
-                runCatching {
-                    // Stored in the user's chosen priority order (drag-reorder in
-                    // ModuleSourceScreen), lowest index tried first.
-                    val enabledOrder = parseJsonStringArray(enabledModulesJson)
-                    val enabledIds = enabledOrder.toSet()
-
-                    val sourceUrls = parseJsonStringArray(moduleSourcesJson)
-                    val allModuleSettings = parseModuleSettings(moduleSettingsJson)
-
-                    Timber.tag(TAG).d("  Parsed enabledIds: $enabledIds")
-                    Timber.tag(TAG).d("  Parsed sourceUrls: $sourceUrls")
-
-                    if (enabledIds.isEmpty() || sourceUrls.isEmpty()) {
-                        Timber.tag(TAG).d("  SPINE SKIP: enabledIds=${enabledIds.size} sourceUrls=${sourceUrls.size} — falling through")
-                        Timber.tag(TAG).d("═══ SPINE INTERCEPT END (skipped) ═══")
-                        return@runCatching null
-                    }
-
-                    Timber.tag(TAG).d("  Resolving YouTube metadata for search query...")
-
-                    val metadata = withTimeoutOrNull(5_000L) {
-                        resolvePlaybackMetadata(videoId, playlistId)
-                    } ?: return@runCatching null
-                    val (currentSong, meta) = metadata
-
-                    val title = currentSong?.title ?: meta?.videoDetails?.title.orEmpty()
-                    Timber.tag(TAG).d("  Resolved title=\"$title\" from ${if (currentSong != null) "YouTube.next" else "videoDetails"}")
-                    if (title.isBlank()) return@runCatching null
-
-                    val artistNames = resolveArtists(
-                        currentSong?.artists?.map { it.name },
-                        meta?.videoDetails?.author.orEmpty(),
-                    )
-                    val cleanTitle = cleanYouTubeTitle(title, artistNames)
-                    val query = normalizeSearchQuery("$cleanTitle ${artistNames.joinToString(" ")}")
-
-                    Timber.tag(TAG).d("  Search query: \"$query\" (artists=$artistNames)")
-
-                    ModuleManager.cacheDir = context.filesDir.resolve("module-scripts")
-                    val match = ModulePlaybackResolver.resolve(
-                        sourceUrls = sourceUrls,
-                        enabledOrder = enabledOrder,
-                        settings = allModuleSettings,
-                        title = cleanTitle,
-                        artists = artistNames,
-                        duration = currentSong?.duration,
-                        query = query,
-                        audioQuality = audioQuality,
-                        allowLossless = allowLossless,
-                        forceSelectedQuality = forceSelectedQuality,
-                    ) ?: return@runCatching null
-
-                    val playback = with(ModulePlaybackResolver) { match.playbackData(meta) }
-                    return Result.success(playback)
-                }.onFailure { e ->
-                    if (e is kotlinx.coroutines.CancellationException) throw e
-                    Timber.tag(TAG).e(e, "═══ SPINE INTERCEPT ERROR ═══")
-                }
-                Timber.tag(TAG).d("═══ SPINE INTERCEPT END ═══")
-            } // !forceStandardAudio
 
             // Try Tidal lossless before Saavn when enabled.
             if (!forceStandardAudio && !requireYouTube && !forceSelectedQuality && allowLossless && context.dataStore.get(EnableTidalStreamingKey, false)) {

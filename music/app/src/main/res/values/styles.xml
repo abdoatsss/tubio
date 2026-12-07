@@ -13,11 +13,6 @@
     </style>
 
     <!-- Launch theme: a plain black system splash that ConvxIntro picks up from seamlessly. -->
-    <style name="Theme.Convx.Starting" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">#000000</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_blank</item>
-        <item name="postSplashScreenTheme">@style/Theme.Convx</item>
-    </style>
 
     <!-- Widget Theme with Material 3 colors fallback for API < 31 -->
     <style name="Theme.Widget.Convx" parent="@android:style/Theme.DeviceDefault.DayNight">

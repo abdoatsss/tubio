@@ -31,7 +31,6 @@ import coil3.request.bitmapConfig
 import coil3.request.crossfade
 import coil3.svg.SvgDecoder
 import com.convx.music.constants.AppLanguageKey
-import com.convx.music.constants.AppleArtworkKey
 import com.convx.music.constants.ContentCountryKey
 import com.convx.music.constants.ContentLanguageKey
 import com.convx.music.constants.CountryCodeToName
@@ -57,7 +56,6 @@ import com.convx.music.extensions.toInetSocketAddress
 import com.convx.music.playback.MusicService
 import com.convx.music.ui.tv.TubioBridge
 import com.convx.music.utils.ArtworkQualityInterceptor
-import com.convx.music.utils.CrashHandler
 import com.convx.music.utils.DebugLogs
 import com.convx.music.utils.cipher.CipherDeobfuscator
 import com.convx.music.utils.dataStore
@@ -65,7 +63,6 @@ import com.convx.music.utils.get
 import com.convx.music.utils.migrateSharedPreferencesToMMKV
 import com.convx.music.utils.reportException
 import com.convx.music.utils.warmPreferenceMirror
-import com.convx.storage.data.NetworkMusicRepository
 import com.music.innertube.InnertubeProxySettings
 import com.music.innertube.ProxyType
 import com.music.innertube.YouTube
@@ -105,9 +102,6 @@ object TubioMusicRuntime {
     private var applicationScope: CoroutineScope? = null
 
     @Volatile
-    private var networkRepository: ValueProvider<NetworkMusicRepository>? = null
-
-    @Volatile
     private var cachedCoilCacheSize: Int? = null
 
     private fun authCache(): MMKV = MMKV.mmkvWithID(AUTH_CACHE_ID)
@@ -126,9 +120,7 @@ object TubioMusicRuntime {
         val appKoin = GlobalContext.get()
         val scope: CoroutineScope = appKoin.get()
         applicationScope = scope
-        networkRepository = ValueProvider { appKoin.get() }
 
-        com.music.spotify.SpotifyAuth.initialize(application)
 
         val processName = if (Build.VERSION.SDK_INT >= 28) {
             Application.getProcessName()
@@ -138,11 +130,9 @@ object TubioMusicRuntime {
         }
         if (processName == "${application.packageName}:crash") return
 
-        com.convx.music.canvas.AppleMusicCatalog.cacheDir = application.filesDir.resolve("apple_catalog")
         if (!TubioBridge.isEmbedded) {
             com.convx.music.core.UpdateNotificationHelper.cancelUpdateNotification(application)
         }
-        com.music.spine.ModuleManager.userAgent = "Convx/${BuildConfig.VERSION_NAME}"
 
         if (configureStrictMode && BuildConfig.DEBUG) {
             StrictMode.setThreadPolicy(
@@ -178,9 +168,6 @@ object TubioMusicRuntime {
         scope.launch(Dispatchers.IO) { application.dataStore.warmPreferenceMirror() }
         scope.launch(Dispatchers.IO) { com.convx.music.ai.AiDefaults.keepLegacyProvider(application) }
 
-        if (!TubioBridge.isEmbedded) {
-            CrashHandler.install(application)
-        }
         if (application !is SingletonImageLoader.Factory) {
             SingletonImageLoader.setSafe { context -> newImageLoader(application, context) }
         }
@@ -210,17 +197,12 @@ object TubioMusicRuntime {
             applicationScope
         } ?: return
         scope.launch(Dispatchers.IO) {
-            val loaded = runCatching { com.music.spotify.nativecore.NativeBridge.initContext(application) }
-            Timber.tag("SpotifyEngine").i(
-                if (loaded.isSuccess) "native engine loaded" else "native engine unavailable: ${loaded.exceptionOrNull()}",
-            )
             com.convx.music.playback.smart.DemucsModel.autoDownloadIfWanted(application)
         }
     }
 
     @JvmStatic
     fun newImageLoader(application: Application, context: PlatformContext): ImageLoader {
-        val repoProvider = networkRepository
         val cacheSize = cachedCoilCacheSize ?: 512
         return ImageLoader.Builder(application).apply {
             crossfade(false)
@@ -234,9 +216,6 @@ object TubioMusicRuntime {
                 }
                 add(SvgDecoder.Factory())
                 add(ArtworkQualityInterceptor())
-                if (repoProvider != null) {
-                    add(com.convx.music.utils.NetworkArtworkFetcher.Factory { repoProvider.get() })
-                }
             }
             memoryCache {
                 val activityManager = application.getSystemService(ActivityManager::class.java)
@@ -471,11 +450,5 @@ object TubioMusicRuntime {
                 }
         }
 
-        scope.launch(Dispatchers.IO) {
-            application.dataStore.data
-                .map { (it[AppleArtworkKey] ?: true) && it[DataSaverEnabledKey] != true }
-                .distinctUntilChanged()
-                .collect { com.convx.music.utils.AppleArt.enabled = it }
-        }
     }
 }

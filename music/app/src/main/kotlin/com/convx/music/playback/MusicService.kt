@@ -14,7 +14,6 @@ import android.app.PendingIntent
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.content.BroadcastReceiver
-import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -90,7 +89,7 @@ import com.music.innertube.YouTube
 import com.music.innertube.models.SongItem
 import com.music.innertube.models.WatchEndpoint
 import com.music.lastfm.LastFM
-import com.convx.music.MainActivity
+import com.convx.music.ui.tubio.TubioMusicActivity
 import com.convx.music.R
 import com.convx.music.lyrics.LyricsSyncLevel
 import com.convx.music.lyrics.LyricsWithProvider
@@ -100,7 +99,6 @@ import com.convx.music.constants.LyricsProviderOrderKey
 import com.convx.music.constants.AudioNormalizationKey
 import com.convx.music.constants.AudioOffload
 import com.convx.music.constants.AudioQualityKey
-import com.convx.music.constants.AutoDownloadOnLikeKey
 import com.convx.music.constants.EnableTidalStreamingKey
 import com.convx.music.constants.EnabledModulesKey
 import com.convx.music.constants.ModuleSettingsKey
@@ -234,10 +232,6 @@ import com.convx.music.constants.StopMusicOnTaskClearKey
 import com.convx.music.utils.dataStore
 import com.convx.music.utils.get
 import com.convx.music.utils.reportException
-import com.convx.music.widget.ConvxWidgetManager
-import com.convx.music.widget.LyricsWidgetReceiver
-import com.convx.music.widget.MusicWidgetReceiver
-import com.convx.music.widget.NowPlayingWidgetReceiver
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -325,13 +319,11 @@ class MusicService :
     PlaybackStatsListener.Callback {
     private val database: MusicDatabase by inject()
     private val lyricsHelper: LyricsHelper by inject()
-    private val networkRepository: com.convx.storage.data.NetworkMusicRepository by inject()
     private val syncUtils: SyncUtils by inject()
     private val downloadUtil: DownloadUtil by inject()
     private val mediaLibrarySessionCallback: MediaLibrarySessionCallback by inject()
     private val equalizerService: EqualizerService by inject()
     private val eqProfileRepository: EQProfileRepository by inject()
-    private val widgetManager: ConvxWidgetManager by inject()
     private val roomPlaybackBridge: com.convx.music.listentogether.ListenTogetherPlayerConnectionBridge by inject()
 
     private var jamRetryMediaId: String? = null
@@ -851,7 +843,6 @@ class MusicService :
 
         currentSong.debounce(1000).collect(scope) { song ->
             notificationUpdater.updateNotification()
-            notificationUpdater.updateWidgetUI(player.isPlaying)
         }
 
         var previousPolicy: String? = null
@@ -1337,7 +1328,7 @@ class MusicService :
             val pendingIntent = PendingIntent.getActivity(
                 this,
                 0,
-                Intent(this, MainActivity::class.java),
+                Intent(this, TubioMusicActivity::class.java),
                 PendingIntent.FLAG_IMMUTABLE,
             )
             val notification = NotificationCompat.Builder(this, CHANNEL_ID)
@@ -1373,7 +1364,7 @@ class MusicService :
                     PendingIntent.getActivity(
                         this,
                         0,
-                        Intent(this, MainActivity::class.java),
+                        Intent(this, TubioMusicActivity::class.java),
                         PendingIntent.FLAG_IMMUTABLE,
                     ),
                 ).setBitmapLoader(CoilBitmapLoader(this, scope))
@@ -1752,7 +1743,6 @@ class MusicService :
             // Stop the service so Media3 removes the stale playback notification.
             stopSelf()
             currentMediaMetadata.value = null
-            notificationUpdater.updateWidgetUI(false)
         }
 
         fun performAggressiveCacheClear(mediaId: String) {
@@ -2480,9 +2470,6 @@ class MusicService :
                     update(song)
                     syncUtils.likeSong(song)
                 }
-                if (song.liked && dataStore.get(AutoDownloadOnLikeKey, false)) {
-                    downloadUtil.onSongLiked(song)
-                }
                 currentMediaMetadata.value = player.currentMetadata
             }
         }
@@ -2898,8 +2885,6 @@ class MusicService :
         }
 
         if (events.containsAny(Player.EVENT_IS_PLAYING_CHANGED)) {
-            notificationUpdater.updateWidgetUI(player.isPlaying)
-            notificationUpdater.restartWidgetProgressTicker()
             if (player.isPlaying) {
                 audioResources.acquireWifiLock()
             } else {
@@ -3206,8 +3191,7 @@ class MusicService :
         val errorCode = error.errorCode
         val isDecoderFailure = errorCode in DECODER_FAILURE_CODES
         val isLosslessAudioFailure = errorCode in LOSSLESS_AUDIO_FAILURE_CODES
-        val isLocalMedia = mediaId.startsWith("content://") || mediaId.startsWith("file://") ||
-            mediaId.startsWith(com.convx.storage.domain.NetworkMediaUri.Scheme + "://")
+        val isLocalMedia = mediaId.startsWith("content://") || mediaId.startsWith("file://")
         val isOpus = failedFormat?.sampleMimeType == androidx.media3.common.MimeTypes.AUDIO_OPUS ||
             failedFormat?.codecs?.contains("opus", ignoreCase = true) == true
         val canRetryOpusAsAac = !isLocalMedia &&
@@ -3311,9 +3295,7 @@ class MusicService :
                     CacheDataSource
                         .Factory()
                         .setCache(playerCache)
-                        // SMB / WebDAV songs (convx-network://) are read by the network source;
-                        // every other URI falls through to the normal upstream.
-                        .setUpstreamDataSourceFactory(networkRepository.dataSourceFactory(youtubeUpstreamFactory())),
+                        .setUpstreamDataSourceFactory(youtubeUpstreamFactory()),
                 ).setCacheWriteDataSinkFactory(null)
                 .setFlags(FLAG_IGNORE_CACHE_ON_ERROR)
         }
@@ -4065,41 +4047,7 @@ class MusicService :
 
     // Media3 calls final Service.startForeground asynchronously; CrashHandler handles its fallback.
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action) {
-            MusicWidgetReceiver.ACTION_PLAY_PAUSE -> {
-                if (player.isPlaying) player.pause() else player.play()
-                notificationUpdater.updateWidgetUI(player.isPlaying)
-            }
-            MusicWidgetReceiver.ACTION_LIKE -> {
-                toggleLike()
-            }
-            MusicWidgetReceiver.ACTION_NEXT -> {
-                player.seekToNext()
-                notificationUpdater.updateWidgetUI(player.isPlaying)
-            }
-            MusicWidgetReceiver.ACTION_PREVIOUS -> {
-                player.seekToPrevious()
-                notificationUpdater.updateWidgetUI(player.isPlaying)
-            }
-            MusicWidgetReceiver.ACTION_UPDATE_WIDGET -> {
-                notificationUpdater.updateWidgetUI(player.isPlaying)
-                // A widget was just placed or resized; pick up the new widget set.
-                notificationUpdater.restartWidgetProgressTicker()
-            }
-        }
-
-        return super.onStartCommand(intent, flags, startId)
-    }
-
-    /**
-     * Repaints widget progress only while playing, with the screen on, and when a
-     * widget that displays progress is placed. Lyrics widgets keep the fast rate
-     * so their highlighted line follows playback.
-     */
-    private var widgetProgressJob: Job? = null
-
-    /** Media-session custom layout + home-screen widget state — the "what the OS shows" surface. */
+    /** Media-session custom layout — the "what the OS shows" surface. */
     inner class PlaybackNotificationUpdater {
 
         fun updateNotification() {
@@ -4158,56 +4106,6 @@ class MusicService :
             )
         }
 
-        fun restartWidgetProgressTicker() {
-            widgetProgressJob?.cancel()
-            widgetProgressJob = null
-            if (!player.isPlaying) return
-
-            val appWidgetManager = AppWidgetManager.getInstance(this@MusicService)
-            fun placed(receiver: Class<*>) =
-                appWidgetManager.getAppWidgetIds(ComponentName(this@MusicService, receiver)).isNotEmpty()
-            val hasLyricsWidget = placed(LyricsWidgetReceiver::class.java)
-            val hasProgressWidget = hasLyricsWidget ||
-                placed(NowPlayingWidgetReceiver::class.java) ||
-                placed(MusicWidgetReceiver::class.java)
-            if (!hasProgressWidget) return
-            val interval = if (hasLyricsWidget) WIDGET_LYRICS_INTERVAL_MS else WIDGET_PROGRESS_INTERVAL_MS
-
-            widgetProgressJob = scope.launch {
-                val powerManager = getSystemService(PowerManager::class.java)
-                while (isActive) {
-                    delay(interval)
-                    if (powerManager?.isInteractive != false) {
-                        updateWidgetUI(player.isPlaying)
-                    }
-                }
-            }
-        }
-
-        fun updateWidgetUI(isPlaying: Boolean) {
-            scope.launch {
-                try {
-                    val songData = currentSong.value
-                    val song = songData?.song
-                    val songTitle = song?.title ?: getString(R.string.no_song_playing)
-                    val artistName = songData?.artists?.joinToString(", ") { it.name } ?: getString(R.string.tap_to_open)
-                    val isLiked = songData?.song?.liked == true
-
-                    widgetManager.updateWidgets(
-                        title = songTitle,
-                        artist = artistName,
-                        artworkUri = song?.thumbnailUrl,
-                        isPlaying = isPlaying,
-                        isLiked = isLiked,
-                        duration = if (player.duration != C.TIME_UNSET) player.duration else 0,
-                        currentPosition = player.currentPosition,
-                        mediaId = song?.id,
-                    )
-                } catch (e: Exception) {
-                    reportException(e)
-                }
-            }
-        }
     }
 
     private val notificationUpdater = PlaybackNotificationUpdater()
@@ -4363,7 +4261,7 @@ class MusicService :
             if (!listenBrainzEnabled || cleanToken.isBlank()) return
             scope.launch {
                 if (isFinished) {
-                    com.convx.music.ui.screens.settings.ListenBrainzManager.submitFinished(
+                    com.convx.music.utils.ListenBrainzManager.submitFinished(
                         context = this@MusicService,
                         token = cleanToken,
                         title = title,
@@ -4374,7 +4272,7 @@ class MusicService :
                         endMs = endMs
                     )
                 } else {
-                    com.convx.music.ui.screens.settings.ListenBrainzManager.submitPlayingNow(
+                    com.convx.music.utils.ListenBrainzManager.submitPlayingNow(
                         context = this@MusicService,
                         token = cleanToken,
                         title = title,
@@ -4426,9 +4324,6 @@ class MusicService :
     private val scrobbleCoordinator = ScrobbleCoordinator()
 
     companion object {
-        /** Widget progress repaint cadence while playing with the screen on. */
-        private const val WIDGET_PROGRESS_INTERVAL_MS = 1000L
-        private const val WIDGET_LYRICS_INTERVAL_MS = 200L
         private val DECODER_FAILURE_CODES = setOf(
             PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
             PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
