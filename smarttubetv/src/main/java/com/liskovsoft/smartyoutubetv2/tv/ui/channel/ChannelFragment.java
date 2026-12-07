@@ -22,6 +22,7 @@ public class ChannelFragment extends MultipleRowsFragment implements ChannelView
     private ProgressBarManager mProgressBarManager;
     private boolean mIsFragmentCreated;
     private CrashRestorer mCrashRestorer;
+    private boolean mHasSearchHeader;
 
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
@@ -37,7 +38,8 @@ public class ChannelFragment extends MultipleRowsFragment implements ChannelView
         mChannelPresenter.setView(this);
 
         mProgressBarManager = new ProgressBarManager();
-        if (MainUIData.instance(getContext()).isChannelSearchBarEnabled()) {
+        mHasSearchHeader = MainUIData.instance(getContext()).isChannelSearchBarEnabled();
+        if (mHasSearchHeader) {
             addHeader(new ChannelHeaderCallback() {
                 @Override
                 public void onSearchSettingsClicked() {
@@ -91,6 +93,13 @@ public class ChannelFragment extends MultipleRowsFragment implements ChannelView
             setPosition(idx);
         });
         mCrashRestorer.restorePlayback();
+    }
+
+    @Override
+    protected boolean isSpotlightEnabled() {
+        // TUBIO: hero of the focused video behind the channel rows. With the search bar header the rows
+        // keep their regular position and only a dimmed backdrop is shown.
+        return !mHasSearchHeader;
     }
 
     @Override

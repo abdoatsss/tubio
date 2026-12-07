@@ -25,6 +25,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.playback.manager.PlayerC
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.manager.PlayerUI;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.OptionCategory;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.OptionItem;
+import com.liskovsoft.smartyoutubetv2.common.app.models.playback.service.VideoStateService.State;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.UiOptionItem;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.AppDialogPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.ChannelPresenter;
@@ -46,11 +47,18 @@ import io.reactivex.Observable;
 import io.reactivex.disposables.Disposable;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.regex.Pattern;
 
 public class PlayerUIController extends BasePlayerController {
     private static final String TAG = PlayerUIController.class.getSimpleName();
     private static final long SUGGESTIONS_RESET_TIMEOUT_MS = 500;
+    // TUBIO: speeds offered by the player popover (the full list stays in the speed dialog)
+    private static final float[] POPOVER_SPEEDS = {0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f};
+    private static final Pattern LANGUAGE_CODE = Pattern.compile("[a-zA-Z]{2,3}([-_][A-Za-z0-9]{2,8})*");
     private final Handler mHandler;
     private final MediaItemService mMediaItemService;
     private SuggestionsController mSuggestionsController;
@@ -59,6 +67,7 @@ public class PlayerUIController extends BasePlayerController {
     private boolean mEngineReady;
     private boolean mDebugViewEnabled;
     private boolean mIsMetadataLoaded;
+    private boolean mAudioButtonShown;
     private long mOverlayHideTimeMs;
     private final Runnable mSuggestionsResetHandler = () -> {
         if (getPlayer() == null) {
@@ -71,8 +80,8 @@ public class PlayerUIController extends BasePlayerController {
             return;
         }
 
-        // Playing the video and dialog overlay isn't shown
-        if (getPlayer().isPlaying() && !getAppDialogPresenter().isDialogShown()) {
+        // Playing the video and dialog overlay (or the tubio popover) isn't shown
+        if (getPlayer().isPlaying() && !getAppDialogPresenter().isDialogShown() && !getPlayer().isPopoverShown()) {
             if (getPlayer().isControlsShown()) { // don't hide when suggestions is shown
                 getPlayer().showOverlay(false);
                 mOverlayHideTimeMs = System.currentTimeMillis();
@@ -247,6 +256,248 @@ public class PlayerUIController extends BasePlayerController {
         settingsPresenter.showDialog(subtitlesOrigCategoryTitle, mSetSubtitleButtonState);
     }
 
+    // ---- TUBIO: popovers (subtitles / audio / speed). Rows are plain OptionItems, the view lives in PlaybackFragment ----
+
+    private void showSubtitlesPopover() {
+        if (getPlayer() == null) {
+            return;
+        }
+
+        List<FormatItem> subtitleFormats = getPlayer().getSubtitleFormats();
+
+        // Nothing to list (only the default entry or no data): the full dialog explains the situation
+        if (subtitleFormats == null || subtitleFormats.size() < 2) {
+            onSubtitleLongClicked();
+            return;
+        }
+
+        List<FormatItem> origFormats = Helpers.filter(subtitleFormats,
+                value -> value.isDefault() || !SubtitleTrack.isAuto(value.getLanguage()));
+        reorderSubtitles(origFormats);
+        List<FormatItem> autoFormats = Helpers.filter(subtitleFormats,
+                value -> value.isDefault() || SubtitleTrack.isAuto(value.getLanguage()));
+        reorderSubtitles(autoFormats);
+
+        List<OptionItem> items = new ArrayList<>();
+        FormatItem offFormat = null;
+
+        for (FormatItem format : subtitleFormats) {
+            if (format.isDefault()) {
+                offFormat = format;
+                break;
+            }
+        }
+
+        if (offFormat != null) {
+            items.add(createSubtitleOption(getContext().getString(R.string.tubio_player_popover_off), offFormat));
+        }
+
+        // Original tracks first, then auto-generated/auto-translated ones
+        if (origFormats != null) {
+            for (FormatItem format : origFormats) {
+                if (!format.isDefault()) {
+                    items.add(createSubtitleOption(String.valueOf(format.getTitle()), format));
+                }
+            }
+        }
+
+        if (autoFormats != null) {
+            for (FormatItem format : autoFormats) {
+                if (!format.isDefault()) {
+                    items.add(createSubtitleOption(
+                            getContext().getString(R.string.tubio_player_popover_auto_generated, format.getTitle()), format));
+                }
+            }
+        }
+
+        items.add(UiOptionItem.from(getContext().getString(R.string.tubio_player_popover_subtitle_style),
+                optionItem -> onSubtitleLongClicked()));
+
+        getPlayer().showPopover(R.id.lb_control_closed_captioning, getContext().getString(R.string.subtitle_category_title), items);
+    }
+
+    private OptionItem createSubtitleOption(String title, FormatItem format) {
+        return UiOptionItem.from(title, optionItem -> applySubtitleFormat(format), format.isSelected());
+    }
+
+    private void applySubtitleFormat(FormatItem format) {
+        if (getPlayer() == null || format == null) {
+            return;
+        }
+
+        enableSubtitleForChannel(!format.isDefault());
+        getPlayer().setFormat(format);
+        getPlayerData().setFormat(format);
+        getPlayer().setButtonState(R.id.lb_control_closed_captioning, format.isDefault() ? PlayerUI.BUTTON_OFF : PlayerUI.BUTTON_ON);
+    }
+
+    private void showSpeedPopover() {
+        if (getPlayer() == null) {
+            return;
+        }
+
+        float current = getPlayer().getSpeed();
+        List<OptionItem> items = new ArrayList<>();
+        boolean currentListed = false;
+
+        for (float speed : POPOVER_SPEEDS) {
+            currentListed |= Helpers.floatEquals(current, speed);
+        }
+
+        for (float speed : POPOVER_SPEEDS) {
+            // Custom speed (picked in the full dialog) is shown in its place so the check mark is never lost
+            if (!currentListed && current < speed) {
+                items.add(createSpeedOption(current, true));
+                currentListed = true;
+            }
+            items.add(createSpeedOption(speed, Helpers.floatEquals(current, speed)));
+        }
+
+        if (!currentListed) {
+            items.add(createSpeedOption(current, true));
+        }
+
+        items.add(UiOptionItem.from(getContext().getString(R.string.tubio_player_popover_more_speeds),
+                optionItem -> getMainController().onButtonLongClicked(R.id.action_video_speed, getPlayer().getButtonState(R.id.action_video_speed))));
+
+        getPlayer().showPopover(R.id.action_video_speed, getContext().getString(R.string.tubio_player_popover_speed), items);
+    }
+
+    private OptionItem createSpeedOption(float speed, boolean selected) {
+        return UiOptionItem.from(speed + "x", optionItem -> applySpeed(speed), selected);
+    }
+
+    private void applySpeed(float speed) {
+        if (getPlayer() == null) {
+            return;
+        }
+
+        getPlayer().setSpeed(speed);
+
+        // Same bookkeeping as the speed dialog does on close
+        State state = getStateService() != null && getVideo() != null ? getStateService().getByVideoId(getVideo().videoId) : null;
+        if (state != null && getPlayerData().isSpeedPerVideoEnabled()) {
+            getStateService().save(new State(state.video, state.positionMs, state.durationMs, speed));
+        }
+    }
+
+    private void showAudioPopover() {
+        if (getPlayer() == null) {
+            return;
+        }
+
+        Map<String, FormatItem> languages = getAudioLanguages();
+
+        if (languages.size() < 2) {
+            return;
+        }
+
+        FormatItem currentFormat = getPlayer().getAudioFormat();
+        String currentKey = currentFormat != null ? getAudioLanguageKey(currentFormat) : null;
+        List<OptionItem> items = new ArrayList<>();
+
+        for (Map.Entry<String, FormatItem> entry : languages.entrySet()) {
+            FormatItem format = entry.getValue();
+            items.add(UiOptionItem.from(getAudioLanguageTitle(format), optionItem -> applyAudioFormat(format),
+                    entry.getKey().equals(currentKey)));
+        }
+
+        getPlayer().showPopover(R.id.tubio_player_action_audio, getContext().getString(R.string.tubio_player_popover_audio), items);
+    }
+
+    /**
+     * Same calls as the HQ dialog uses for the audio formats list (see HQDialogController#selectFormatOption).
+     */
+    private void applyAudioFormat(FormatItem format) {
+        if (getPlayer() == null || format == null) {
+            return;
+        }
+
+        getPlayer().setFormat(format);
+        getPlayerData().setFormat(format);
+
+        if (!getPlayer().containsMedia()) {
+            getPlayer().reloadPlayback();
+        }
+    }
+
+    /**
+     * Shows the audio button only when the video has dubs (more than one audio language).
+     */
+    private void updateAudioButton() {
+        if (getPlayer() == null || !getPlayer().isEngineInitialized()) {
+            return;
+        }
+
+        boolean show = getAudioLanguages().size() > 1;
+
+        if (show != mAudioButtonShown) {
+            mAudioButtonShown = show;
+            getPlayer().setButtonState(R.id.tubio_player_action_audio, show ? PlayerUI.BUTTON_OFF : PlayerUI.BUTTON_DISABLED);
+        }
+    }
+
+    /**
+     * One (best bitrate) audio format per language.
+     */
+    private Map<String, FormatItem> getAudioLanguages() {
+        Map<String, FormatItem> result = new LinkedHashMap<>();
+
+        List<FormatItem> audioFormats = getPlayer() != null ? getPlayer().getAudioFormats() : null;
+
+        if (audioFormats == null) {
+            return result;
+        }
+
+        for (FormatItem format : audioFormats) {
+            String key = getAudioLanguageKey(format);
+
+            if (key == null) {
+                continue;
+            }
+
+            FormatItem best = result.get(key);
+
+            if (best == null || getBitrate(format) > getBitrate(best)) {
+                result.put(key, format);
+            }
+        }
+
+        return result;
+    }
+
+    private static String getAudioLanguageKey(FormatItem format) {
+        if (format == null || format.getType() != FormatItem.TYPE_AUDIO) {
+            return null;
+        }
+
+        String language = format.getLanguage();
+
+        if (language == null || language.trim().isEmpty() || "und".equalsIgnoreCase(language.trim())) {
+            return null;
+        }
+
+        return language.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private static int getBitrate(FormatItem format) {
+        return format.getTrack() != null && format.getTrack().format != null ? format.getTrack().format.bitrate : -1;
+    }
+
+    private static String getAudioLanguageTitle(FormatItem format) {
+        String language = format.getLanguage().trim();
+
+        if (LANGUAGE_CODE.matcher(language).matches()) {
+            String name = Locale.forLanguageTag(language.replace('_', '-')).getDisplayName();
+
+            if (name != null && !name.isEmpty()) {
+                language = name;
+            }
+        }
+
+        return language.isEmpty() ? language : Character.toUpperCase(language.charAt(0)) + language.substring(1);
+    }
+
     private void onPlaylistAddClicked() {
         fitVideoIntoDialog();
 
@@ -300,6 +551,12 @@ public class PlayerUIController extends BasePlayerController {
 
         getPlayer().updateEndingTime();
         applySoundOffButtonState();
+        updateAudioButton();
+    }
+
+    @Override
+    public void onTrackChanged(FormatItem track) {
+        updateAudioButton();
     }
 
     @Override
@@ -353,6 +610,9 @@ public class PlayerUIController extends BasePlayerController {
         getPlayer().setButtonState(R.id.action_video_speed, PlayerUI.BUTTON_OFF);
         getPlayer().setButtonState(R.id.action_chat, PlayerUI.BUTTON_OFF);
         getPlayer().setButtonState(R.id.action_subscribe, PlayerUI.BUTTON_OFF);
+        // TUBIO: hidden until the new video reports more than one audio language
+        mAudioButtonShown = false;
+        getPlayer().setButtonState(R.id.tubio_player_action_audio, PlayerUI.BUTTON_DISABLED);
     }
 
     @Override
@@ -617,6 +877,12 @@ public class PlayerUIController extends BasePlayerController {
             onPlaylistAddClicked();
         } else if (buttonId == R.id.lb_control_closed_captioning) {
             onSubtitleClicked(buttonState);
+        } else if (buttonId == R.id.tubio_player_popover_subtitles) {
+            showSubtitlesPopover();
+        } else if (buttonId == R.id.tubio_player_popover_speed) {
+            showSpeedPopover();
+        } else if (buttonId == R.id.tubio_player_action_audio) {
+            showAudioPopover();
         } else if (buttonId == R.id.action_thumbs_down) {
             onDislikeClicked(buttonState);
         } else if (buttonId == R.id.action_thumbs_up) {

@@ -2,6 +2,7 @@ package com.liskovsoft.smartyoutubetv2.common.app.presenters;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
+import com.liskovsoft.smartyoutubetv2.common.misc.FormatInfoPrefetcher;
 import com.liskovsoft.mediaserviceinterfaces.ContentService;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaGroup;
 import com.liskovsoft.mediaserviceinterfaces.data.SearchOptions;
@@ -96,6 +97,7 @@ public class SearchPresenter extends BasePresenter<SearchView> implements VideoG
     @Override
     public void onVideoItemSelected(Video item) {
         mCurrentVideo = item;
+        FormatInfoPrefetcher.onVideoFocused(item); // TUBIO: faster video start
     }
 
     @Override

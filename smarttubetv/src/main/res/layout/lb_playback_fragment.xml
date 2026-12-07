@@ -118,4 +118,7 @@
             android:transitionGroup="true"
             android:layout_height="match_parent"
             android:layout_width="match_parent"/>
+
+    <!-- TUBIO: subtitles / audio / speed popover. Last child = drawn (and focused) on top of the controls. -->
+    <include layout="@layout/tubio_player_popover"/>
 </FrameLayout>

@@ -130,7 +130,8 @@ public class SettingsGridFragment extends GridFragment implements SettingsSectio
             if (item instanceof SettingsItem) {
                 String password = getGeneralData().getSettingsPassword();
 
-                if (password == null) {
+                // TUBIO: the "More" tab is plain navigation, never password protected
+                if (password == null || mMainPresenter.isMoreSection()) {
                     ((SettingsItem) item).onClick.run();
                 } else {
                     SimpleEditDialog.showPassword(

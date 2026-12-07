@@ -1,4 +1,31 @@
-include ':smarttubetv', ':common', ':chatkit', ':leanbackassistant', ':leanback-1.0.0', ':fragment-1.1.0', ':filepicker-lib', ':doubletapplayerview', ':slidableactivity'
+pluginManagement {
+    resolutionStrategy {
+        eachPlugin {
+            def version = requested.version
+            switch (requested.id.id) {
+                case ["com.android.application", "com.android.library", "com.android.kotlin.multiplatform.library"]:
+                    useModule("com.android.tools.build:gradle:${version ?: '9.3.1'}")
+                    break
+                case ["org.jetbrains.kotlin.jvm", "org.jetbrains.kotlin.multiplatform", "org.jetbrains.kotlin.android"]:
+                    useModule("org.jetbrains.kotlin:kotlin-gradle-plugin:${version ?: '2.4.20'}")
+                    break
+                case "org.jetbrains.kotlin.plugin.compose":
+                    useModule("org.jetbrains.kotlin:compose-compiler-gradle-plugin:${version ?: '2.4.20'}")
+                    break
+                case "org.jetbrains.compose":
+                    useModule("org.jetbrains.compose:compose-gradle-plugin:${version ?: '1.12.0'}")
+                    break
+            }
+        }
+    }
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
+include ':smarttubetv', ':common', ':chatkit', ':leanbackassistant', ':leanback-1.0.0', ':filepicker-lib', ':doubletapplayerview', ':slidableactivity'
 
 def rootDir = settingsDir
 
@@ -17,9 +44,48 @@ gradle.ext.exoplayerRoot = new File(rootDir, './exoplayer-amzn-2.10.6')
 gradle.ext.exoplayerModulePrefix = 'exoplayer-'
 apply from: new File(gradle.ext.exoplayerRoot, 'core_settings.gradle')
 
-// git submodule
-// gradle.ext.exoplayerRoot = new File(rootDir, '../AmznExoPlayer2.10.6').exists() ? new File(rootDir, '../AmznExoPlayer2.10.6') : new File(rootDir, './AmznExoPlayer2.10.6')
-// gradle.ext.exoplayerModulePrefix = 'exoplayer-'
-// apply from: new File(gradle.ext.exoplayerRoot, 'core_settings.gradle')
-
-
+// Integrated Tubio Music modules (Convx base)
+include ':music'
+project(':music').projectDir = file('music/app')
+include ':canvas'
+project(':canvas').projectDir = file('music/canvas')
+include ':innertube'
+project(':innertube').projectDir = file('music/core/innertube')
+include ':lyrics-data'
+project(':lyrics-data').projectDir = file('music/feature/lyrics/data')
+include ':integrations'
+project(':integrations').projectDir = file('music/integrations')
+include ':spotify'
+project(':spotify').projectDir = file('music/spotify')
+include ':artwork'
+project(':artwork').projectDir = file('music/artwork')
+include ':network-storage'
+project(':network-storage').projectDir = file('music/network-storage')
+include ':network-storage-core'
+project(':network-storage-core').projectDir = file('music/feature/network-storage/domain')
+include ':network-storage-transports'
+project(':network-storage-transports').projectDir = file('music/feature/network-storage/data')
+include ':network-storage-presentation'
+project(':network-storage-presentation').projectDir = file('music/feature/network-storage/presentation')
+include ':spine'
+project(':spine').projectDir = file('music/spine')
+include ':modules-core'
+project(':modules-core').projectDir = file('music/feature/modules/domain')
+include ':hig'
+project(':hig').projectDir = file('music/core/hig')
+include ':listen-together-core'
+project(':listen-together-core').projectDir = file('music/feature/listen-together/domain')
+include ':lyrics-core', ':canvas-core', ':playback-core', ':playback-presentation', ':history-core', ':library-core', ':library-data', ':search-core', ':catalog-core', ':account-core', ':account-presentation', ':catalog-presentation', ':design-system'
+project(':lyrics-core').projectDir = file('music/feature/lyrics/domain')
+project(':canvas-core').projectDir = file('music/feature/canvas/domain')
+project(':playback-core').projectDir = file('music/feature/playback/domain')
+project(':playback-presentation').projectDir = file('music/feature/playback/presentation')
+project(':history-core').projectDir = file('music/feature/history/domain')
+project(':library-core').projectDir = file('music/feature/library/domain')
+project(':library-data').projectDir = file('music/feature/library/data')
+project(':search-core').projectDir = file('music/feature/search/domain')
+project(':catalog-core').projectDir = file('music/feature/catalog/domain')
+project(':account-core').projectDir = file('music/feature/account/domain')
+project(':account-presentation').projectDir = file('music/feature/account/presentation')
+project(':catalog-presentation').projectDir = file('music/feature/catalog/presentation')
+project(':design-system').projectDir = file('music/core/design-system')

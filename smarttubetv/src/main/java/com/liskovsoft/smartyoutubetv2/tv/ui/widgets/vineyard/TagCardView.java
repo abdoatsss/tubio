@@ -30,7 +30,7 @@ public class TagCardView extends BaseCardView {
         setFocusable(false);
         setFocusableInTouchMode(false);
         setCardType(CARD_TYPE_MAIN_ONLY);
-        setBackgroundResource(R.color.primary_light);
+        setBackgroundResource(R.drawable.tubio_glass_pill_selector);
 
         LayoutInflater inflater = LayoutInflater.from(getContext());
         View view = inflater.inflate(R.layout.view_tag_card, this);

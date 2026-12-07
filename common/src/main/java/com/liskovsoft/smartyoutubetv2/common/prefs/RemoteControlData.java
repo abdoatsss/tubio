@@ -4,7 +4,8 @@ import android.annotation.SuppressLint;
 import android.content.Context;
 import com.liskovsoft.sharedutils.helpers.Helpers;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
-import com.liskovsoft.smartyoutubetv2.common.prefs.common.DataChangeBase;
+import com.liskovsoft.smartyoutubetv2.common.prefs.common.DataChangeBase;
+
 import java.util.UUID;
 
 public class RemoteControlData extends DataChangeBase {
@@ -21,6 +22,7 @@ public class RemoteControlData extends DataChangeBase {
     private Video mLastVideo;
     private boolean mIsConnectedBefore;
     private boolean mIsDialEnabled;
+    private boolean mDialDefaultApplied;
     private String mDialUdn;
 
     private RemoteControlData(Context context) {
@@ -132,15 +134,30 @@ public class RemoteControlData extends DataChangeBase {
         mIsRemoteHistoryDisabled = Helpers.parseBoolean(split, 5, false);
         mLastVideo = Helpers.parseItem(split, 6, Video::fromString);
         mIsConnectedBefore = Helpers.parseBoolean(split, 7, false);
-        mIsDialEnabled = Helpers.parseBoolean(split, 8, false);
+        mIsDialEnabled = Helpers.parseBoolean(split, 8, true);
         mDialUdn = Helpers.parseStr(split, 9);
+        boolean dialDefaultApplied = Helpers.parseBoolean(split, 10, false);
+
+        // TUBIO: phones on the same network find the TV in their cast menu out of the box. Applied once, so an
+        // install that saved "off" before this default existed gets it too; turning it off afterwards sticks.
+        if (!dialDefaultApplied) {
+            mIsDialEnabled = true;
+            mDialDefaultApplied = true;
+            persistStateQuiet();
+        } else {
+            mDialDefaultApplied = true;
+        }
+    }
+
+    private void persistStateQuiet() {
+        mAppPrefs.setData(DEVICE_LINK_DATA, Helpers.mergeData(
+                null, null, mIsDeviceLinkEnabled, mIsFinishOnDisconnectEnabled, mIsConnectMessagesEnabled,
+                mIsRemoteHistoryDisabled, mLastVideo, mIsConnectedBefore, mIsDialEnabled, mDialUdn, mDialDefaultApplied
+        ));
     }
 
     private void persistState() {
-        mAppPrefs.setData(DEVICE_LINK_DATA, Helpers.mergeData(
-                null, null, mIsDeviceLinkEnabled, mIsFinishOnDisconnectEnabled, mIsConnectMessagesEnabled,
-                mIsRemoteHistoryDisabled, mLastVideo, mIsConnectedBefore, mIsDialEnabled, mDialUdn
-        ));
+        persistStateQuiet();
 
         onDataChange();
     }

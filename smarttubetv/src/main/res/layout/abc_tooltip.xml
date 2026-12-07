@@ -32,9 +32,8 @@
         android:paddingEnd="@dimen/tooltip_horizontal_padding_mod"
         android:paddingTop="@dimen/tooltip_vertical_padding_mod"
         android:paddingBottom="@dimen/tooltip_vertical_padding_mod"
-        android:background="@drawable/tooltip_frame_dark_mod"
-        android:textAppearance="@style/TextAppearance.AppCompat.Tooltip"
-        android:textColor="@color/foreground_material_dark_mod"
+        android:background="@drawable/tubio_glass_pill"
+        android:textAppearance="@style/Tubio.Text.Callout"
         android:maxLines="1"
         android:ellipsize="end"
     />

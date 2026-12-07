@@ -1,0 +1,518 @@
+diff --git a/youtubeapi/src/main/java/com/liskovsoft/googleapi/drive3/DriveServiceInt.kt b/youtubeapi/src/main/java/com/liskovsoft/googleapi/drive3/DriveServiceInt.kt
+index 2e7085f..3b38ea9 100644
+--- a/youtubeapi/src/main/java/com/liskovsoft/googleapi/drive3/DriveServiceInt.kt
++++ b/youtubeapi/src/main/java/com/liskovsoft/googleapi/drive3/DriveServiceInt.kt
+@@ -4,8 +4,10 @@ import android.net.Uri
+ import com.liskovsoft.googlecommon.common.helpers.RetrofitHelper
+ import com.liskovsoft.googleapi.drive3.data.FileMetadata
+ import com.liskovsoft.googleapi.oauth2.impl.GoogleSignInService
+-import okhttp3.MediaType
++import okhttp3.MediaType.Companion.toMediaTypeOrNull
+ import okhttp3.RequestBody
++import okhttp3.RequestBody.Companion.asRequestBody
++import okhttp3.RequestBody.Companion.toRequestBody
+ import java.io.File
+ import java.io.InputStream
+ 
+@@ -17,12 +19,12 @@ internal object DriveServiceInt {
+ 
+     @JvmStatic
+     fun uploadFile(file: File, path: Uri) {
+-        uploadFile(RequestBody.create(MediaType.parse(FILE_MIME_TYPE), file), path)
++        uploadFile(file.asRequestBody(FILE_MIME_TYPE.toMediaTypeOrNull()), path)
+     }
+ 
+     @JvmStatic
+     fun uploadFile(content: String, path: Uri) {
+-        uploadFile(RequestBody.create(MediaType.parse(FILE_MIME_TYPE), content), path)
++        uploadFile(content.toRequestBody(FILE_MIME_TYPE.toMediaTypeOrNull()), path)
+     }
+ 
+     private fun uploadFile(file: RequestBody, path: Uri) {
+diff --git a/youtubeapi/src/main/java/com/liskovsoft/googlecommon/common/helpers/RetrofitOkHttpHelper.kt b/youtubeapi/src/main/java/com/liskovsoft/googlecommon/common/helpers/RetrofitOkHttpHelper.kt
+index 149c363..f30cd5c 100644
+--- a/youtubeapi/src/main/java/com/liskovsoft/googlecommon/common/helpers/RetrofitOkHttpHelper.kt
++++ b/youtubeapi/src/main/java/com/liskovsoft/googlecommon/common/helpers/RetrofitOkHttpHelper.kt
+@@ -73,12 +73,12 @@ internal object RetrofitOkHttpHelper {
+     private fun addCommonHeaders(builder: OkHttpClient.Builder) {
+         builder.addInterceptor { chain ->
+             val request = chain.request()
+-            val headers = request.headers()
++            val headers = request.headers
+             val requestBuilder = request.newBuilder()
+ 
+             applyHeaders(this.commonHeaders, headers, requestBuilder)
+ 
+-            val url = request.url().toString()
++            val url = request.url.toString()
+ 
+             if (apiPrefixes.any { url.startsWith(it) }) {
+                 val doSkipAuth = authSkipList.remove(request)
+@@ -116,7 +116,7 @@ internal object RetrofitOkHttpHelper {
+     }
+ 
+     private fun applyQueryKeys(keys: Map<String, String?>, request: Request, builder: Request.Builder) {
+-        val originUrl = request.url()
++        val originUrl = request.url
+ 
+         var newUrlBuilder: HttpUrl.Builder? = null
+ 
+diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/nsigsolver/common/InfoExtractor.kt b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/nsigsolver/common/InfoExtractor.kt
+index 652bb61..f842c52 100644
+--- a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/nsigsolver/common/InfoExtractor.kt
++++ b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/nsigsolver/common/InfoExtractor.kt
+@@ -14,7 +14,7 @@ internal abstract class InfoExtractor {
+                 val request = Request.Builder().url(url).build()
+                 val content = OkHttpManager.instance().client.newCall(request).execute().use {
+                     if (!it.isSuccessful) throw InfoExtractorError(formatError(errorMsg, "Unexpected code $it"))
+-                    it.body()?.string()
++                    it.body?.string()
+                 }
+                 return content ?: throw InfoExtractorError(formatError(errorMsg, "Empty content received for the $url"))
+             } catch (e: Exception) {
+diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/nsigsolver/impl/BaseChallengeProvider.kt b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/nsigsolver/impl/BaseChallengeProvider.kt
+index 1792518..f1eafbb 100644
+--- a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/nsigsolver/impl/BaseChallengeProvider.kt
++++ b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/nsigsolver/impl/BaseChallengeProvider.kt
+@@ -2,6 +2,7 @@ package com.liskovsoft.youtubeapi.app.nsigsolver.impl
+ 
+ import com.eclipsesource.v8.V8
+ import com.eclipsesource.v8.V8ScriptExecutionException
++import com.liskovsoft.sharedutils.mylogger.Log
+ import com.liskovsoft.youtubeapi.app.nsigsolver.common.loadScript
+ import com.liskovsoft.youtubeapi.app.nsigsolver.common.withLock
+ import com.liskovsoft.youtubeapi.app.nsigsolver.provider.JsChallengeProviderError
+@@ -16,6 +17,9 @@ internal abstract class BaseChallengeProvider: JsRuntimeChalBaseJCP() {
+     private val v8NpmLibFilename = listOf("${libPrefix}polyfill.js", "${libPrefix}meriyah-6.1.4.min.js", "${libPrefix}astring-1.9.0.min.js")
+     private var v8Runtime: V8? = null
+     private val v8Lock = Any()
++    // TUBIO: long-lived runtime with the preprocessed player already compiled (see runPreparedRuntime)
++    private var preparedRuntime: V8? = null
++    private var preparedPlayerUrl: String? = null
+ 
+     override fun iterScriptSources(): Sequence<Pair<ScriptSource, (ScriptType) -> Script?>> = sequence {
+         for ((source, func) in super.iterScriptSources()) {
+@@ -45,6 +49,57 @@ internal abstract class BaseChallengeProvider: JsRuntimeChalBaseJCP() {
+         }
+     }
+ 
++    override fun runPreparedRuntime(playerUrl: String, preprocessedPlayer: () -> String?, requestsJson: String): String? {
++        synchronized(v8Lock) {
++            try {
++                val runtime = preparedRuntime ?: createPreparedRuntime()
++
++                return runtime.withLock { v8 ->
++                    if (preparedPlayerUrl != playerUrl) {
++                        // Not preprocessed yet (first run of a new player version): the regular path does it
++                        val player = preprocessedPlayer() ?: return null
++                        preparedPlayerUrl = null
++                        // Passed as a native string: no JSON escaping in Java, no string literal parsing in V8
++                        v8.add("__tubioPlayerCode", player)
++                        v8.executeVoidScript(PREPARED_LOAD_SCRIPT)
++                        preparedPlayerUrl = playerUrl
++                    }
++
++                    v8.executeStringScript("JSON.stringify(__tubioSolve($requestsJson));")
++                }
++            } catch (e: Throwable) {
++                Log.e(tag, "Prepared runtime failed, using the regular one: ${e.message}")
++                disposePreparedRuntime()
++                return null
++            }
++        }
++    }
++
++    private fun createPreparedRuntime(): V8 {
++        val runtime = V8.createV8Runtime()
++        preparedRuntime = runtime
++        preparedPlayerUrl = null
++        runtime.withLock {
++            it.executeVoidScript(constructCommonStdin())
++            it.executeVoidScript(PREPARED_HELPERS_SCRIPT)
++        }
++        return runtime
++    }
++
++    private fun disposePreparedRuntime() {
++        val runtime = preparedRuntime ?: return
++        preparedRuntime = null
++        preparedPlayerUrl = null
++
++        try {
++            runtime.withLock {
++                it.release(false)
++            }
++        } catch (e: Throwable) {
++            Log.e(tag, "Can't release the prepared runtime: ${e.message}")
++        }
++    }
++
+     private fun runV8(stdin: String): String {
+         val runtime = v8Runtime ?: throw JsChallengeProviderError("V8 runtime not initialized yet")
+         try {
+@@ -80,4 +135,42 @@ internal abstract class BaseChallengeProvider: JsRuntimeChalBaseJCP() {
+         // NOTE: Shutdown should run on the same thread that created V8 engine.
+         disposeRuntime()
+     }
+-}
+\ No newline at end of file
++
++    private companion object {
++        // Same as main() of yt.solver.core.js for a preprocessed player, with the solvers built once per player
++        const val PREPARED_HELPERS_SCRIPT = """
++        globalThis.__tubioSolve = function(requests) {
++          const solvers = globalThis.__tubioSolvers;
++          return {
++            type: 'result',
++            responses: requests.map(function(input) {
++              if (input.type !== 'n' && input.type !== 'sig') {
++                return { type: 'error', error: 'Unknown request type: ' + input.type };
++              }
++              const solver = solvers && solvers[input.type];
++              if (!solver) {
++                return { type: 'error', error: 'Failed to extract ' + input.type + ' function' };
++              }
++              try {
++                const data = {};
++                input.challenges.forEach(function(challenge) { data[challenge] = solver(challenge); });
++                return { type: 'result', data: data };
++              } catch (error) {
++                return { type: 'error', error: error instanceof Error ? error.message + '\n' + error.stack : '' + error };
++              }
++            })
++          };
++        };
++        """
++
++        const val PREPARED_LOAD_SCRIPT = """
++        globalThis.__tubioSolvers = null;
++        (function() {
++          const result = { n: null, sig: null };
++          Function('_result', globalThis.__tubioPlayerCode)(result);
++          globalThis.__tubioSolvers = result;
++        })();
++        globalThis.__tubioPlayerCode = undefined;
++        """
++    }
++}
+diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/nsigsolver/runtime/JsRuntimeChalBaseJCP.kt b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/nsigsolver/runtime/JsRuntimeChalBaseJCP.kt
+index e95267d..fe73df5 100644
+--- a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/nsigsolver/runtime/JsRuntimeChalBaseJCP.kt
++++ b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/nsigsolver/runtime/JsRuntimeChalBaseJCP.kt
+@@ -36,10 +36,28 @@ internal abstract class JsRuntimeChalBaseJCP: JsChallengeProvider() {
+ 
+     protected abstract fun runJsRuntime(stdin: String): String
+ 
++    /**
++     * TUBIO: solve with a runtime that keeps the preprocessed player loaded between videos.<br/>
++     * The regular path builds a new runtime per video, loads the solver libs, then embeds the whole player
++     * (megabytes) into the script as a JSON string literal: ~0.7s per video on TV boxes.<br/>
++     * Returns null when not supported, when the player isn't preprocessed yet or on any failure:
++     * the caller falls back to the regular path.
++     * @param preprocessedPlayer read only when the runtime doesn't hold this player yet (it's a big file)
++     */
++    protected open fun runPreparedRuntime(playerUrl: String, preprocessedPlayer: () -> String?, requestsJson: String): String? = null
++
+     override fun realBulkSolve(requests: List<JsChallengeRequest>): Sequence<JsChallengeProviderResponse> = sequence {
+         val grouped: Map<String, List<JsChallengeRequest>> = requests.groupBy { it.input.playerUrl }
+ 
+         for ((playerUrl, groupedRequests) in grouped) {
++            val preparedStdout = runPreparedRuntime(playerUrl,
++                { ie.cache.load(cacheSection, "player:$playerUrl")?.code }, constructRequests(groupedRequests))
++
++            if (preparedStdout != null) {
++                yieldAll(parseOutput(playerUrl, groupedRequests, preparedStdout))
++                continue
++            }
++
+             val data = ie.cache.load(cacheSection, "player:$playerUrl")
+             var player = data?.code
+ 
+@@ -50,36 +68,48 @@ internal abstract class JsRuntimeChalBaseJCP: JsChallengeProvider() {
+                 false
+             }
+ 
+-            val stdin = constructStdin(player, cached, groupedRequests)
+-            val stdout = runJsRuntime(stdin)
++            val stdout = runJsRuntime(constructStdin(player, cached, groupedRequests))
+ 
+-            val gson = Gson()
+-            val output: SolverOutput = try {
+-                gson.fromJson(stdout, solverOutputType)
+-            } catch (e: JsonSyntaxException) {
+-                throw JsChallengeProviderError("Cannot parse solver output", e)
+-            }
++            yieldAll(parseOutput(playerUrl, groupedRequests, stdout))
++        }
++    }
++
++    private fun parseOutput(playerUrl: String, groupedRequests: List<JsChallengeRequest>, stdout: String): Sequence<JsChallengeProviderResponse> = sequence {
++        val gson = Gson()
++        val output: SolverOutput = try {
++            gson.fromJson(stdout, solverOutputType)
++        } catch (e: JsonSyntaxException) {
++            throw JsChallengeProviderError("Cannot parse solver output", e)
++        }
++
++        if (output.type == "error")
++            throw JsChallengeProviderError(output.error ?: "Unknown solver output error")
++
++        val preprocessed = output.preprocessed_player
++        if (preprocessed != null)
++            ie.cache.store(cacheSection, "player:$playerUrl", CachedData(preprocessed))
+ 
+-            if (output.type == "error")
+-                throw JsChallengeProviderError(output.error ?: "Unknown solver output error")
+-
+-            val preprocessed = output.preprocessed_player
+-            if (preprocessed != null)
+-                ie.cache.store(cacheSection, "player:$playerUrl", CachedData(preprocessed))
+-
+-            for ((request, responseData) in groupedRequests.zip(output.responses)) {
+-                if (responseData.type == "error") {
+-                    yield(JsChallengeProviderResponse(
+-                        request, null, JsChallengeProviderError(responseData.error ?: "Unknown solver output error")))
+-                } else {
+-                    yield(JsChallengeProviderResponse(
+-                        request, JsChallengeResponse(request.type, ChallengeOutput(responseData.data))
+-                    ))
+-                }
++        for ((request, responseData) in groupedRequests.zip(output.responses)) {
++            if (responseData.type == "error") {
++                yield(JsChallengeProviderResponse(
++                    request, null, JsChallengeProviderError(responseData.error ?: "Unknown solver output error")))
++            } else {
++                yield(JsChallengeProviderResponse(
++                    request, JsChallengeResponse(request.type, ChallengeOutput(responseData.data))
++                ))
+             }
+         }
+     }
+ 
++    private fun constructRequests(requests: List<JsChallengeRequest>): String {
++        return Gson().toJson(requests.map { request ->
++            mapOf(
++                "type" to request.type.value,
++                "challenges" to request.input.challenges
++            )
++        })
++    }
++
+     private fun constructStdin(player: String, preprocessed: Boolean, requests: List<JsChallengeRequest>): String {
+         val jsonRequests = requests.map { request ->
+             mapOf(
+diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/potokennp2/generators/PoTokenV8.kt b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/potokennp2/generators/PoTokenV8.kt
+index b98c7ff..9fc5dfd 100644
+--- a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/potokennp2/generators/PoTokenV8.kt
++++ b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/potokennp2/generators/PoTokenV8.kt
+@@ -336,17 +336,17 @@ internal class PoTokenV8 private constructor(
+             null
+         )
+ 
+-        val httpCode = response.code()
++        val httpCode = response.code
+ 
+         if (httpCode != 200) {
+             onInitializationErrorCloseAndCancel(PoTokenException("Invalid response code: $httpCode"))
+         }
+ 
+-        if (response.body() == null) {
++        if (response.body == null) {
+             onInitializationErrorCloseAndCancel(PoTokenException("Response body is empty. Response code: $httpCode"))
+         }
+ 
+-        return response.body()?.string()
++        return response.body?.string()
+     }
+ 
+     /**
+diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/potokennp2/generators/PoTokenWebView.kt b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/potokennp2/generators/PoTokenWebView.kt
+index 7c63bee..489b197 100644
+--- a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/potokennp2/generators/PoTokenWebView.kt
++++ b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/potokennp2/generators/PoTokenWebView.kt
+@@ -319,17 +319,17 @@ internal class PoTokenWebView private constructor(
+             null
+         )
+ 
+-        val httpCode = response.code()
++        val httpCode = response.code
+ 
+         if (httpCode != 200) {
+             onInitializationErrorCloseAndCancel(PoTokenException("Invalid response code: $httpCode"))
+         }
+ 
+-        if (response.body() == null) {
++        if (response.body == null) {
+             onInitializationErrorCloseAndCancel(PoTokenException("Response body is empty. Response code: $httpCode"))
+         }
+ 
+-        return response.body()?.string()
++        return response.body?.string()
+     }
+ 
+     /**
+diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/potokennp2/generators/PoTokenWebView2.kt b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/potokennp2/generators/PoTokenWebView2.kt
+index f0da764..ac36f4f 100644
+--- a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/potokennp2/generators/PoTokenWebView2.kt
++++ b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/potokennp2/generators/PoTokenWebView2.kt
+@@ -346,17 +346,17 @@ internal class PoTokenWebView2 private constructor(
+             null
+         )
+ 
+-        val httpCode = response.code()
++        val httpCode = response.code
+ 
+         if (httpCode != 200) {
+             onInitializationErrorCloseAndCancel(PoTokenException("Invalid response code: $httpCode"))
+         }
+ 
+-        if (response.body() == null) {
++        if (response.body == null) {
+             onInitializationErrorCloseAndCancel(PoTokenException("Response body is empty. Response code: $httpCode"))
+         }
+ 
+-        return response.body()?.string()
++        return response.body?.string()
+     }
+ 
+     /**
+diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/potokennp2/generators/PoTokenWebView3.kt b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/potokennp2/generators/PoTokenWebView3.kt
+index a0f50a1..79e537e 100644
+--- a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/potokennp2/generators/PoTokenWebView3.kt
++++ b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/potokennp2/generators/PoTokenWebView3.kt
+@@ -351,17 +351,17 @@ internal class PoTokenWebView3 private constructor(
+             null
+         )
+ 
+-        val httpCode = response.code()
++        val httpCode = response.code
+ 
+         if (httpCode != 200) {
+             onInitializationErrorCloseAndCancel(PoTokenException("Invalid response code: $httpCode"))
+         }
+ 
+-        if (response.body() == null) {
++        if (response.body == null) {
+             onInitializationErrorCloseAndCancel(PoTokenException("Response body is empty. Response code: $httpCode"))
+         }
+ 
+-        return response.body()?.string()
++        return response.body?.string()
+     }
+ 
+     /**
+diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/potokennp2/generators/PoTokenWebView4.kt b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/potokennp2/generators/PoTokenWebView4.kt
+index 7e0ee60..f334db7 100644
+--- a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/potokennp2/generators/PoTokenWebView4.kt
++++ b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/potokennp2/generators/PoTokenWebView4.kt
+@@ -433,17 +433,17 @@ internal class PoTokenWebView4 private constructor(
+             null
+         )
+ 
+-        val httpCode = response.code()
++        val httpCode = response.code
+ 
+         if (httpCode != 200) {
+             onInitializationErrorCloseAndCancel(PoTokenException("Invalid response code: $httpCode"))
+         }
+ 
+-        if (response.body() == null) {
++        if (response.body == null) {
+             onInitializationErrorCloseAndCancel(PoTokenException("Response body is empty. Response code: $httpCode"))
+         }
+ 
+-        return response.body()?.string()
++        return response.body?.string()
+     }
+ 
+     /**
+diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/potokennp2/generators/TvPoTokenWebView4.kt b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/potokennp2/generators/TvPoTokenWebView4.kt
+index eb448c6..39c4ec2 100644
+--- a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/potokennp2/generators/TvPoTokenWebView4.kt
++++ b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/potokennp2/generators/TvPoTokenWebView4.kt
+@@ -437,17 +437,17 @@ internal class TvPoTokenWebView4 private constructor(
+             null
+         )
+ 
+-        val httpCode = response.code()
++        val httpCode = response.code
+ 
+         if (httpCode != 200) {
+             onInitializationErrorCloseAndCancel(PoTokenException("Invalid response code: $httpCode"))
+         }
+ 
+-        if (response.body() == null) {
++        if (response.body == null) {
+             onInitializationErrorCloseAndCancel(PoTokenException("Response body is empty. Response code: $httpCode"))
+         }
+ 
+-        return response.body()?.string()
++        return response.body?.string()
+     }
+ 
+     /**
+diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/potokennp2/misc/JavaScriptUtil.kt b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/potokennp2/misc/JavaScriptUtil.kt
+index 07d7b1f..fe12794 100644
+--- a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/potokennp2/misc/JavaScriptUtil.kt
++++ b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/app/potokennp2/misc/JavaScriptUtil.kt
+@@ -69,7 +69,7 @@ internal fun parseDescrambledChallengeData(rawChallengeData: String): String {
+         .getObject("interpreterUrl")
+         .getString("privateDoNotAccessOrElseTrustedResourceUrlWrappedValue")
+     val privateDoNotAccessOrElseSafeScriptWrappedValue =
+-        OkHttpManager.instance().doGetRequest("https:$privateDoNotAccessOrElseTrustedResourceUrlWrappedValue").body()?.string()
++        OkHttpManager.instance().doGetRequest("https:$privateDoNotAccessOrElseTrustedResourceUrlWrappedValue").body?.string()
+             ?: throw PoTokenException("Empty response body")
+ 
+     return JsonWriter.string(
+diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/innertube/initialresponse/InitialResponseService.kt b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/innertube/initialresponse/InitialResponseService.kt
+index a7c48c2..14ac97b 100644
+--- a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/innertube/initialresponse/InitialResponseService.kt
++++ b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/innertube/initialresponse/InitialResponseService.kt
+@@ -62,6 +62,6 @@ internal object InitialResponseService {
+             if (auth) RetrofitOkHttpHelper.authHeaders else null
+         )
+ 
+-        return if (response.isSuccessful) response.body()?.string() else null
++        return if (response.isSuccessful) response.body?.string() else null
+     }
+ }
+\ No newline at end of file
+diff --git a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/videoinfo/models/CaptionTrack.java b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/videoinfo/models/CaptionTrack.java
+index f3cdbd5..8988c9e 100644
+--- a/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/videoinfo/models/CaptionTrack.java
++++ b/youtubeapi/src/main/java/com/liskovsoft/youtubeapi/videoinfo/models/CaptionTrack.java
+@@ -59,17 +59,31 @@ public class CaptionTrack {
+     @JsonPath("$.kind")
+     private String mType;
+     private UrlQueryString mBaseUrlQuery;
++    // TUBIO: every translated track (one per language, ~150) asks the origin track for its url.
++    // Parsing and rebuilding the query each time cost ~0.7s per video on TV boxes. Built once per format.
++    private String mCachedBaseUrl;
++    private CaptionFormat mCachedFormat;
+ 
+     public String getBaseUrl() {
++        CaptionFormat format = sFormat;
++
++        if (mCachedBaseUrl != null && mCachedFormat == format) {
++            return mCachedBaseUrl;
++        }
++
+         UrlQueryString baseUrlQuery = getBaseUrlQuery();
+ 
+         if (baseUrlQuery == null) {
+             return null;
+         }
+ 
+-        baseUrlQuery.set("fmt", sFormat.name);
+-        
+-        return baseUrlQuery.toString();
++        baseUrlQuery.set("fmt", format.name);
++
++        String result = baseUrlQuery.toString();
++        mCachedBaseUrl = result;
++        mCachedFormat = format;
++
++        return result;
+     }
+ 
+     public boolean isTranslatable() {

@@ -29,9 +29,11 @@ import com.liskovsoft.smartyoutubetv2.tv.presenter.ShortsCardPresenter;
 import com.liskovsoft.smartyoutubetv2.tv.presenter.VideoCardPresenter;
 import com.liskovsoft.smartyoutubetv2.tv.presenter.CustomListRowPresenter;
 import com.liskovsoft.smartyoutubetv2.tv.presenter.base.OnItemLongPressedListener;
+import com.liskovsoft.smartyoutubetv2.tv.ui.browse.SpotlightHost;
 import com.liskovsoft.smartyoutubetv2.tv.ui.browse.interfaces.VideoSection;
 import com.liskovsoft.smartyoutubetv2.tv.ui.common.LeanbackActivity;
 import com.liskovsoft.smartyoutubetv2.tv.ui.common.UriBackgroundManager;
+import com.liskovsoft.smartyoutubetv2.tv.ui.widgets.browse.TubioSpotlightView;
 import com.liskovsoft.smartyoutubetv2.tv.util.ViewUtil;
 
 import java.lang.ref.WeakReference;
@@ -41,6 +43,8 @@ import java.util.List;
 import java.util.Map;
 
 public abstract class MultipleRowsFragment extends RowsSupportFragment implements VideoSection {
+    private final SpotlightEveryRowHelper mEveryRowHelper = new SpotlightEveryRowHelper();
+    private boolean mSpotlightEveryRow;
     private static final String TAG = MultipleRowsFragment.class.getSimpleName();
     private UriBackgroundManager mBackgroundManager;
     private ArrayObjectAdapter mRowsAdapter;
@@ -52,6 +56,8 @@ public abstract class MultipleRowsFragment extends RowsSupportFragment implement
     private ShortsCardPresenter mShortsPresenter;
     private int mSelectedRowIndex = -1;
     private ChannelHeaderCallback mChannelHeaderCallback;
+    private int mBaseAlignOffset = Integer.MIN_VALUE; // TUBIO: window align offset requested by BrowseSupportFragment
+    private boolean mHeroRowSelected = true;
 
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
@@ -61,6 +67,7 @@ public abstract class MultipleRowsFragment extends RowsSupportFragment implement
         mCardPresenter = new VideoCardPresenter();
         mShortsPresenter = new ShortsCardPresenter();
         mBackgroundManager = ((LeanbackActivity) getActivity()).getBackgroundManager();
+        mSpotlightEveryRow = SpotlightEveryRowHelper.isEnabled(getContext());
 
         setupAdapter();
         setupEventListeners();
@@ -72,6 +79,63 @@ public abstract class MultipleRowsFragment extends RowsSupportFragment implement
     }
 
     protected abstract VideoGroupPresenter getMainPresenter();
+
+    /**
+     * TUBIO: sections that show the spotlight hero return true. Rows then start in the lower half of the screen
+     * while the first row is selected (the hero fills the top), and use the regular offset otherwise.
+     */
+    protected boolean isSpotlightEnabled() {
+        return false;
+    }
+
+    @Override
+    public void setAlignment(int windowAlignOffsetFromTop) {
+        mBaseAlignOffset = windowAlignOffsetFromTop;
+
+        if (windowAlignOffsetFromTop < 0 || !isSpotlightEnabled() || !mHeroRowSelected) {
+            super.setAlignment(windowAlignOffsetFromTop);
+            return;
+        }
+
+        // first row top = just below the hero. Keep the regular offset if it is already lower.
+        // NOTE: may be called before the fragment is attached (getContext() == null)
+        super.setAlignment(Math.max(windowAlignOffsetFromTop, TubioSpotlightView.getRowsTopPx()));
+    }
+
+    private void onSpotlightSelection(Video video) {
+        if (!isSpotlightEnabled()) {
+            // no hero layout here: dimmed backdrop only (art behind the rows, no text)
+            SpotlightHost backdropHost = GridFragmentHelper.findSpotlightHost(this);
+
+            if (backdropHost != null) {
+                backdropHost.onSpotlightVideo(video, false);
+            }
+
+            return;
+        }
+
+        // TUBIO: "Big title on every row": every row is the hero row, rows above it fade out
+        boolean heroRow = mSpotlightEveryRow || getSelectedPosition() <= (mChannelHeaderCallback != null ? 1 : 0);
+
+        if (mSpotlightEveryRow) {
+            mEveryRowHelper.attach(getVerticalGridView());
+            mEveryRowHelper.setFirstVisiblePosition(Math.max(getSelectedPosition(), 0));
+        }
+
+        if (heroRow != mHeroRowSelected) {
+            mHeroRowSelected = heroRow;
+
+            if (mBaseAlignOffset >= 0) {
+                setAlignment(mBaseAlignOffset); // moves the rows up/down; one layout pass per hero <-> rows change only
+            }
+        }
+
+        SpotlightHost host = GridFragmentHelper.findSpotlightHost(this);
+
+        if (host != null) {
+            host.onSpotlightVideo(video, heroRow);
+        }
+    }
 
     private void applyPendingUpdates() {
         // prevent modification within update method
@@ -357,6 +421,8 @@ public abstract class MultipleRowsFragment extends RowsSupportFragment implement
                 mBackgroundManager.setBackgroundFrom((Video) item);
 
                 mMainPresenter.onVideoItemSelected((Video) item);
+
+                onSpotlightSelection((Video) item);
 
                 checkScrollEnd((Video)item);
             }

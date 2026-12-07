@@ -8,12 +8,14 @@ import android.util.DisplayMetrics;
 import android.util.Pair;
 import android.view.WindowManager;
 
+import androidx.fragment.app.Fragment;
 import com.liskovsoft.sharedutils.helpers.Helpers;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup;
 import com.liskovsoft.smartyoutubetv2.common.app.views.ViewManager;
 import com.liskovsoft.smartyoutubetv2.common.prefs.MainUIData;
 import com.liskovsoft.smartyoutubetv2.tv.R;
 import com.liskovsoft.smartyoutubetv2.tv.adapter.VideoGroupObjectAdapter;
+import com.liskovsoft.smartyoutubetv2.tv.ui.browse.SpotlightHost;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -125,6 +127,25 @@ public class GridFragmentHelper {
         }
 
         return new Pair<>((int) width, (int) height);
+    }
+
+    /**
+     * TUBIO: hero host of a section fragment: the parent fragment (browse screen) or the hosting activity (channel screen).
+     */
+    public static SpotlightHost findSpotlightHost(Fragment fragment) {
+        if (fragment == null) {
+            return null;
+        }
+
+        if (fragment.getParentFragment() instanceof SpotlightHost) {
+            return (SpotlightHost) fragment.getParentFragment();
+        }
+
+        if (fragment.getActivity() instanceof SpotlightHost) {
+            return (SpotlightHost) fragment.getActivity();
+        }
+
+        return null;
     }
 
     public interface RowFreezer {

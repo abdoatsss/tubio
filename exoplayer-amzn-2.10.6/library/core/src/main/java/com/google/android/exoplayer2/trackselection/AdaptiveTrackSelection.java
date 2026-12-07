@@ -432,6 +432,8 @@ public class AdaptiveTrackSelection extends BaseTrackSelection {
       formats[i] = format;
       formatBitrates[i] = formats[i].bitrate;
     }
+    // TUBIO: until the first update, the selection is the best allowed start track, not the top one (4K)
+    selectedIndex = capInitialIndex(0);
   }
 
   /**
@@ -493,7 +495,7 @@ public class AdaptiveTrackSelection extends BaseTrackSelection {
     // Make initial selection
     if (reason == C.SELECTION_REASON_UNKNOWN) {
       reason = C.SELECTION_REASON_INITIAL;
-      selectedIndex = determineIdealSelectedIndex(nowMs, trackBitrates);
+      selectedIndex = capInitialIndex(determineIdealSelectedIndex(nowMs, trackBitrates));
       return;
     }
 
@@ -630,6 +632,26 @@ public class AdaptiveTrackSelection extends BaseTrackSelection {
    * @param trackBitrates The estimated track bitrates. May differ from format bitrates if more
    *     accurate estimates of the current track bitrates are available.
    */
+  /**
+   * TUBIO: never start above this height (e.g. 4K): the first segment downloads fast and the picture shows sooner.
+   * Higher tracks are picked by the regular adaptive logic once enough is buffered (stable).
+   */
+  public static int initialMaxHeight = 1080;
+
+  private int capInitialIndex(int index) {
+    if (initialMaxHeight <= 0 || getFormat(index).height <= initialMaxHeight) {
+      return index;
+    }
+    // Tracks are sorted by decreasing bitrate: the first one at or below the cap is the best allowed
+    for (int i = index + 1; i < length; i++) {
+      Format format = getFormat(i);
+      if (format.height > 0 && format.height <= initialMaxHeight) {
+        return i;
+      }
+    }
+    return index;
+  }
+
   private int determineIdealSelectedIndex(long nowMs, int[] trackBitrates) {
     long effectiveBitrate = bandwidthProvider.getAllocatedBandwidth();
     int lowestBitrateNonBlacklistedIndex = 0;

@@ -56,31 +56,33 @@ public class PlayerSettingsPresenter extends BasePresenter<Void> {
     public void show() {
         AppDialogPresenter settingsPresenter = AppDialogPresenter.instance(getContext());
 
+        // Essentials first
         appendPlaybackModeCategory(settingsPresenter);
         appendVideoPresetsCategory(settingsPresenter);
-        appendPlayerButtonsCategory(settingsPresenter);
-        //appendNetworkEngineCategory(settingsPresenter);
-        appendVideoBufferCategory(settingsPresenter);
-        appendVideoZoomCategory(settingsPresenter);
         appendVideoSpeedCategory(settingsPresenter);
-        appendAudioLanguageCategory(settingsPresenter);
-        appendAudioDelayCategory(settingsPresenter);
-        appendMasterVolumeCategory(settingsPresenter);
-        appendOKButtonCategory(settingsPresenter);
-        appendUIAutoHideCategory(settingsPresenter);
-        appendSeekTypeCategory(settingsPresenter);
-        appendSeekingPreviewCategory(settingsPresenter);
-        AppDialogUtil.appendSeekIntervalDialogItems(getContext(), settingsPresenter, mPlayerData, false);
-        //appendRememberSpeedCategory(settingsPresenter);
-        //appendScreenOffTimeoutCategory(settingsPresenter);
-        appendEndingTimeCategory(settingsPresenter);
-        appendPixelRatioCategory(settingsPresenter);
-        //appendPlayerExitCategory(settingsPresenter);
-        appendSleepTimerCategory(settingsPresenter);
-        appendMiscCategory(settingsPresenter);
-        appendDeveloperCategory(settingsPresenter);
+        appendVideoBufferCategory(settingsPresenter);
 
-        settingsPresenter.showDialog(getContext().getString(R.string.settings_player), mOnFinish);
+        // The long tail (audio language lives in "Subtitles & Audio")
+        SettingsGrouping.appendAdvanced(getContext(), settingsPresenter,
+                getContext().getString(R.string.tubio_settings_playback) + " - " + getContext().getString(R.string.tubio_settings_advanced),
+                mOnFinish, dialog -> {
+            appendPlayerButtonsCategory(dialog);
+            appendVideoZoomCategory(dialog);
+            appendAudioDelayCategory(dialog);
+            appendMasterVolumeCategory(dialog);
+            appendOKButtonCategory(dialog);
+            appendUIAutoHideCategory(dialog);
+            appendSeekTypeCategory(dialog);
+            appendSeekingPreviewCategory(dialog);
+            AppDialogUtil.appendSeekIntervalDialogItems(getContext(), dialog, mPlayerData, false);
+            appendEndingTimeCategory(dialog);
+            appendPixelRatioCategory(dialog);
+            appendSleepTimerCategory(dialog);
+            appendMiscCategory(dialog);
+            appendDeveloperCategory(dialog);
+        });
+
+        settingsPresenter.showDialog(getContext().getString(R.string.tubio_settings_playback), mOnFinish);
     }
 
     private void appendOKButtonCategory(AppDialogPresenter settingsPresenter) {
@@ -496,10 +498,10 @@ public class PlayerSettingsPresenter extends BasePresenter<Void> {
     private void appendDeveloperCategory(AppDialogPresenter settingsPresenter) {
         List<OptionItem> options = new ArrayList<>();
 
-        //options.add(UiOptionItem.from(getContext().getString(R.string.prefer_sabr_live),
-        //        getContext().getString(R.string.prefer_sabr_live_desc),
-        //        option -> mMediaServiceData.setSabrLiveEnabled(option.isSelected()),
-        //        mMediaServiceData.isSabrLiveEnabled()));
+        options.add(UiOptionItem.from(getContext().getString(R.string.prefer_sabr_live),
+                getContext().getString(R.string.prefer_sabr_live_desc),
+                option -> mMediaServiceData.setSabrLiveEnabled(option.isSelected()),
+                mMediaServiceData.isSabrLiveEnabled()));
 
         options.add(UiOptionItem.from(getContext().getString(R.string.playback_notifications_fix),
                 getContext().getString(R.string.playback_notifications_fix_desc),

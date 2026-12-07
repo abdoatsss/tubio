@@ -242,7 +242,7 @@ public class SidebarService implements ProfileChangeListener {
         mDefaultSections.put(R.string.header_trending, MediaGroup.TYPE_TRENDING);
         mDefaultSections.put(R.string.header_kids_home, MediaGroup.TYPE_KIDS_HOME);
         mDefaultSections.put(R.string.header_sports, MediaGroup.TYPE_SPORTS);
-        mDefaultSections.put(R.string.badge_live, MediaGroup.TYPE_LIVE);
+        mDefaultSections.put(R.string.tubio_header_live, MediaGroup.TYPE_LIVE);
         mDefaultSections.put(R.string.header_gaming, MediaGroup.TYPE_GAMING);
         mDefaultSections.put(R.string.header_news, MediaGroup.TYPE_NEWS);
         mDefaultSections.put(R.string.header_music, MediaGroup.TYPE_MUSIC);
@@ -256,15 +256,49 @@ public class SidebarService implements ProfileChangeListener {
         mDefaultSections.put(R.string.header_settings, MediaGroup.TYPE_SETTINGS);
     }
 
+    /**
+     * TUBIO: essentials only. Everything else is reachable from the "More" tab
+     * (or can be re-enabled in the sidebar settings).
+     */
     private void initPinnedItems() {
-        for (int sectionId : mDefaultSections.values()) {
-            // Hidden sections
-            enableSection(sectionId, !Helpers.equalsAny(sectionId, new int[] {
-                    MediaGroup.TYPE_NOTIFICATIONS,
-                    MediaGroup.TYPE_PLAYBACK_QUEUE,
-                    MediaGroup.TYPE_TRENDING,
-                    MediaGroup.TYPE_BLOCKED_CHANNELS
-            }));
+        int[] essentials = new int[] {
+                MediaGroup.TYPE_HOME,
+                MediaGroup.TYPE_SUBSCRIPTIONS,
+                MediaGroup.TYPE_HISTORY,
+                MediaGroup.TYPE_USER_PLAYLISTS,
+                TubioSections.MORE,
+                MediaGroup.TYPE_SETTINGS
+        };
+
+        for (int sectionId : essentials) {
+            addSectionLast(sectionId);
+        }
+    }
+
+    private void addSectionLast(int sectionId) {
+        Video item = new Video();
+        item.sectionId = sectionId;
+        mPinnedItems.add(item);
+    }
+
+    /**
+     * Existing users: the "More" tab must always be present, otherwise hidden sections would be unreachable.
+     * Placed right before Settings.
+     */
+    private void ensureMoreSection() {
+        if (Helpers.findFirst(mPinnedItems, item -> item != null && item.sectionId == TubioSections.MORE) != null) {
+            return;
+        }
+
+        Video more = new Video();
+        more.sectionId = TubioSections.MORE;
+
+        int settingsIdx = Helpers.indexOfFirst(mPinnedItems, item -> item != null && item.sectionId == MediaGroup.TYPE_SETTINGS);
+
+        if (settingsIdx != -1) {
+            mPinnedItems.add(settingsIdx, more);
+        } else {
+            mPinnedItems.add(more);
         }
     }
 
@@ -304,6 +338,7 @@ public class SidebarService implements ProfileChangeListener {
 
         // Backward compatibility
         enableSection(MediaGroup.TYPE_SETTINGS, true);
+        ensureMoreSection();
 
         cleanupPinnedItems();
     }

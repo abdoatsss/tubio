@@ -5,4 +5,9 @@ public class ShortsGridFragment extends VideoGridFragment {
     protected boolean isShorts() {
         return true;
     }
+
+    @Override
+    protected boolean isSpotlightEnabled() {
+        return false; // TUBIO: portrait art does not work as a full-bleed hero
+    }
 }

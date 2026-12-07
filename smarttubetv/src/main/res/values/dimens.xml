@@ -3,8 +3,8 @@
     <!-- Default, same as xhdpi -->
     <!-- 320dpi, Amazon Fire TV Stick -->
 
-    <dimen name="card_width">200dp</dimen>
-    <dimen name="card_height">110dp</dimen>
+    <dimen name="card_width">154dp</dimen>
+    <dimen name="card_height">87dp</dimen>
     <!-- text_badge_image_view.xml, default: 12sp -->
     <dimen name="card_badge_text_size">14sp</dimen>
 
@@ -52,13 +52,24 @@
 
     <!-- Increase this value to hide left strip from Browse fragment (when headers collapsed) -->
     <!-- Old value: 238dp -->
-    <dimen name="lb_browse_rows_margin_start">265dp</dimen>
+    <dimen name="lb_browse_rows_margin_start">228dp</dimen>
 
     <!-- Make search bar more compact so more buttons could be added after it. -->
     <dimen name="lb_search_bar_items_width">600dp</dimen>
 
     <!-- Increase player time text size -->
     <dimen name="lb_playback_controls_time_text_size">16sp</dimen>
+
+    <!-- TUBIO:PLAYER transport tuning: control spacing = child_margin_default + icon_width/3 (center to center) -->
+    <dimen name="lb_control_icon_width">24dp</dimen>
+    <dimen name="lb_control_icon_height">24dp</dimen>
+    <dimen name="lb_playback_controls_child_margin_default">46dp</dimen>
+    <dimen name="lb_playback_transport_controlbar_margin_start">0dp</dimen>
+    <!-- Thin progress bar: 5dp idle, 8dp focused (tubio_progress_height*), small playhead knob when focused -->
+    <dimen name="lb_playback_transport_progressbar_bar_height">5dp</dimen>
+    <dimen name="lb_playback_transport_progressbar_active_bar_height">8dp</dimen>
+    <dimen name="lb_playback_transport_progressbar_active_radius">6dp</dimen>
+    <dimen name="lb_playback_transport_progressbar_height">24dp</dimen>
 
     <!-- Multiline description in the player -->
     <integer name="lb_details_description_subtitle_max_lines">2</integer>
@@ -95,8 +106,8 @@
     -->
     <!--<dimen name="lb_browse_item_horizontal_spacing">15dp</dimen>-->
     <!--<dimen name="lb_browse_item_vertical_spacing">15dp</dimen>-->
-    <dimen name="grid_item_horizontal_spacing">15dp</dimen>
-    <dimen name="grid_item_vertical_spacing">15dp</dimen>
+    <dimen name="grid_item_horizontal_spacing">18dp</dimen>
+    <dimen name="grid_item_vertical_spacing">20dp</dimen>
     <dimen name="grid_horizontal_margin">25dp</dimen>
 
     <!-- Browse headers spacing. Origin: 21dp -->

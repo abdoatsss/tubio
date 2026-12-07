@@ -2,6 +2,7 @@ package com.liskovsoft.smartyoutubetv2.tv.ui.widgets.complexcardview;
 
 import android.content.Context;
 import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.util.AttributeSet;
 import android.view.View;
 import android.view.ViewGroup;
@@ -30,6 +31,7 @@ public class ComplexImageView extends RelativeLayout {
     private ProgressBar mProgressBar;
     private TextView mBadgeText;
     private ViewGroup mProgressContainer;
+    private View mFocusRing;
     private int mPreviewWidth;
     private int mPreviewHeight;
     private Runnable mCreateAndStartPlayer;
@@ -59,6 +61,13 @@ public class ComplexImageView extends RelativeLayout {
         mProgressBar = findViewById(R.id.clip_progress);
         mProgressContainer = findViewById(R.id.clip_info);
         mPreviewContainer = findViewById(R.id.preview_container);
+        mFocusRing = findViewById(R.id.tubio_card_ring);
+
+        // TUBIO: rounded thumbnail (outline clipping, API 21+). Badge color is applied to a private drawable copy.
+        ViewUtil.setRoundedOutline(this, getResources().getDimension(R.dimen.tubio_radius_card));
+        if (mBadgeText != null && mBadgeText.getBackground() != null) {
+            mBadgeText.setBackground(mBadgeText.getBackground().mutate());
+        }
     }
 
     /**
@@ -104,12 +113,39 @@ public class ComplexImageView extends RelativeLayout {
         }
     }
 
+    /**
+     * TUBIO: focus ring + soft shadow around the rounded thumbnail. Static drawable, toggled only (no per-frame work).
+     */
+    public void setFocusRingVisible(boolean visible) {
+        if (mFocusRing != null) {
+            mFocusRing.setVisibility(visible ? View.VISIBLE : View.INVISIBLE);
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 21) {
+            setElevation(visible ? getResources().getDimension(R.dimen.tubio_card_focus_elevation) : 0);
+        }
+    }
+
+    /**
+     * TUBIO: LIVE badge gets a small white dot instead of a red block.
+     */
+    public void setBadgeLive(boolean live) {
+        if (mBadgeText == null) {
+            return;
+        }
+        mBadgeText.setCompoundDrawablesRelativeWithIntrinsicBounds(live ? R.drawable.tubio_card_live_dot : 0, 0, 0, 0);
+    }
+
     public void setBadgeColor(int color) {
         if (mBadgeText == null) {
             return;
         }
 
-        mBadgeText.setBackgroundColor(color);
+        // TUBIO: keep the rounded pill shape, only change its fill
+        if (mBadgeText.getBackground() instanceof GradientDrawable) {
+            ((GradientDrawable) mBadgeText.getBackground()).setColor(color);
+        } else {
+            mBadgeText.setBackgroundColor(color);
+        }
     }
 
     /**
@@ -123,7 +159,7 @@ public class ComplexImageView extends RelativeLayout {
             mProgressBar.setProgress(percent);
             mProgressBar.setVisibility(View.VISIBLE);
         } else {
-            mProgressBar.setVisibility(View.INVISIBLE);
+            mProgressBar.setVisibility(View.GONE);
         }
     }
 

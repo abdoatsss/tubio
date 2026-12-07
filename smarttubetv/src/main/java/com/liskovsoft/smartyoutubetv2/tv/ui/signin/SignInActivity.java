@@ -1,7 +1,6 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.signin;
 
 import android.os.Bundle;
-import androidx.leanback.app.GuidedStepSupportFragment;
 import com.liskovsoft.smartyoutubetv2.tv.ui.common.LeanbackActivity;
 
 public class SignInActivity extends LeanbackActivity {
@@ -10,7 +9,9 @@ public class SignInActivity extends LeanbackActivity {
         super.onCreate(savedInstanceState);
 
         if (null == savedInstanceState) {
-            GuidedStepSupportFragment.addAsRoot(this, new SignInFragment(), android.R.id.content);
+            getSupportFragmentManager().beginTransaction()
+                    .replace(android.R.id.content, new SignInFragment())
+                    .commit();
         }
     }
 

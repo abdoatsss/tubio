@@ -73,6 +73,10 @@ public class MainUIData extends DataChangeBase implements ProfileChangeListener 
     public static final int TOP_BUTTON_SEARCH = 1 << 2;
     public static final int TOP_BUTTON_DEFAULT = TOP_BUTTON_SEARCH | TOP_BUTTON_BROWSE_ACCOUNTS;
     public static final long UI_TWEAK_ROUNDED_CORNERS = 1;
+    /** TUBIO: big title + art follow the focus on every row (accessibility, requested by users) */
+    public static final long UI_TWEAK_SPOTLIGHT_EVERY_ROW = 1 << 1;
+    /** TUBIO: hide the tab bar at the top of the home screen (the sidebar stays on LEFT / BACK) */
+    public static final long UI_TWEAK_HIDE_TAB_BAR = 1 << 2;
     public static final long MENU_ITEM_DEFAULT = MENU_ITEM_PIN_TO_SIDEBAR | MENU_ITEM_NOT_INTERESTED | MENU_ITEM_NOT_RECOMMEND_CHANNEL
             | MENU_ITEM_REMOVE_FROM_HISTORY | MENU_ITEM_BLOCK_CHANNEL | MENU_ITEM_MOVE_SECTION_UP | MENU_ITEM_MOVE_SECTION_DOWN
             | MENU_ITEM_RENAME_SECTION | MENU_ITEM_SAVE_REMOVE_PLAYLIST | MENU_ITEM_ADD_TO_PLAYLIST | MENU_ITEM_CREATE_PLAYLIST
@@ -378,48 +382,56 @@ public class MainUIData extends DataChangeBase implements ProfileChangeListener 
                 null,
                 null,
                 null,
+                "Tubio.Palette.Teal",
                 mContext));
         mColorSchemes.add(new ColorScheme(
                 R.string.color_scheme_dark_grey,
                 "App.Theme.DarkGrey.Player",
                 "App.Theme.DarkGrey.Browse",
                 "App.Theme.DarkGrey.Preferences",
+                "Tubio.Palette.Graphite",
                 mContext));
         mColorSchemes.add(new ColorScheme(
                 R.string.color_scheme_red,
                 "App.Theme.Red.Player",
                 "App.Theme.Red.Browse",
                 "App.Theme.Red.Preferences",
+                "Tubio.Palette.Crimson",
                 mContext));
         mColorSchemes.add(new ColorScheme(
                 R.string.color_scheme_dark_grey_oled,
                 "App.Theme.DarkGrey.OLED.Player",
                 "App.Theme.DarkGrey.OLED.Browse",
                 "App.Theme.DarkGrey.Preferences",
+                "Tubio.Palette.Oled",
                 mContext));
         mColorSchemes.add(new ColorScheme(
                 R.string.color_scheme_teal_oled,
                 "App.Theme.Leanback.OLED.Player",
                 "App.Theme.Leanback.OLED.Browse",
                 null,
+                "Tubio.Palette.TealOled",
                 mContext));
         mColorSchemes.add(new ColorScheme(
                 R.string.color_scheme_dark_grey_monochrome,
                 "App.Theme.DarkGrey2.OLED.Player",
                 "App.Theme.DarkGrey2.OLED.Browse",
                 "App.Theme.DarkGrey.Preferences",
+                "Tubio.Palette.Mono",
                 mContext));
         mColorSchemes.add(new ColorScheme(
                 R.string.color_scheme_dark_blue,
                 "App.Theme.Leanback.Blue.Player",
                 "App.Theme.Leanback.Blue.Browse",
                 "App.Theme.Leanback.Blue.Preferences",
+                "Tubio.Palette.Blue",
                 mContext));
         mColorSchemes.add(new ColorScheme(
                 R.string.color_scheme_dark_blue_oled,
                 "App.Theme.Leanback.Blue.OLED.Player",
                 "App.Theme.Leanback.Blue.OLED.Browse",
                 "App.Theme.Leanback.Blue.Preferences",
+                "Tubio.Palette.BlueOled",
                 mContext));
     }
 
@@ -507,16 +519,20 @@ public class MainUIData extends DataChangeBase implements ProfileChangeListener 
         public final int playerThemeResId;
         public final int browseThemeResId;
         public final int settingsThemeResId;
+        /** TUBIO: glass / background / accent palette overlaid on every screen (see tubio_palette.xml in the app) */
+        public final int paletteThemeResId;
 
         public ColorScheme(int nameResId,
                            String playerTheme,
                            String browseTheme,
                            String settingsTheme,
+                           String paletteTheme,
                            Context context) {
             this.nameResId = nameResId;
             this.playerThemeResId = Helpers.getResourceId(playerTheme, "style", context);
             this.browseThemeResId = Helpers.getResourceId(browseTheme, "style", context);
             this.settingsThemeResId = Helpers.getResourceId(settingsTheme, "style", context);
+            this.paletteThemeResId = Helpers.getResourceId(paletteTheme, "style", context);
         }
     }
 

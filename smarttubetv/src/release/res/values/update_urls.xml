@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Official release builds only: the update manifest the release workflow attaches to the latest GitHub release.
+         Debug builds (app.tubio.debug) keep the empty list from common and never check. -->
+    <string-array name="update_urls">
+        <item>https://github.com/abdoatsss/tubio/releases/latest/download/tubio.json</item>
+    </string-array>
+</resources>

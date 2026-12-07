@@ -18,7 +18,9 @@
             android:layout_width="match_parent"
             android:layout_height="@dimen/lb_basic_card_info_height"
             android:layout_centerHorizontal="true"
-            android:padding="@dimen/lb_basic_card_info_padding">
+            android:paddingTop="@dimen/tubio_space_s"
+            android:paddingStart="@dimen/tubio_space_xxs"
+            android:paddingEnd="@dimen/tubio_space_xxs">
 
             <!-- Content below will be replaced. Real locations: -->
             <!-- lb_image_card_view_themed_title.xml -->
@@ -29,13 +31,9 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_alignParentStart="true"
-                android:layout_marginLeft="@dimen/lb_basic_card_info_text_margin"
-                android:layout_marginTop="@dimen/lb_basic_card_info_text_margin"
-                android:ellipsize="end"
-                android:fontFamily="sans-serif-condensed"
+                                android:ellipsize="end"
                 android:maxLines="1"
-                android:textColor="@color/lb_basic_card_title_text_color"
-                android:textSize="@dimen/lb_basic_card_title_text_size" />
+                android:textAppearance="@style/Tubio.Card.TitleText" />
 
             <TextView
                 android:id="@+id/content_text"
@@ -43,13 +41,9 @@
                 android:layout_height="wrap_content"
                 android:layout_alignParentBottom="true"
                 android:layout_alignParentLeft="true"
-                android:layout_marginBottom="@dimen/lb_basic_card_info_text_margin"
-                android:layout_marginLeft="@dimen/lb_basic_card_info_text_margin"
-                android:ellipsize="end"
-                android:fontFamily="sans-serif-condensed"
+                                android:ellipsize="end"
                 android:maxLines="1"
-                android:textColor="@color/lb_basic_card_content_text_color"
-                android:textSize="@dimen/lb_basic_card_content_text_size" />
+                android:textAppearance="@style/Tubio.Card.ContentText" />
 
             <ImageView
                 android:id="@+id/extra_badge"

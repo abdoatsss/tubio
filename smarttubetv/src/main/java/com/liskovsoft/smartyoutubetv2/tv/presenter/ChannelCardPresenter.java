@@ -28,11 +28,9 @@ import com.liskovsoft.smartyoutubetv2.tv.util.ViewUtil;
 
 public class ChannelCardPresenter extends LongClickPresenter {
     private static final String TAG = VideoCardPresenter.class.getSimpleName();
-    private int mDefaultBackgroundColor;
     private int mDefaultTextColor;
-    private int mSelectedBackgroundColor;
-    private int mNewContentBackgroundColor;
     private int mSelectedTextColor;
+    private int mNewContentTextColor;
     private int mWidth;
     private int mHeight;
 
@@ -40,29 +38,19 @@ public class ChannelCardPresenter extends LongClickPresenter {
     public ViewHolder onCreateViewHolder(ViewGroup parent) {
         Context context = parent.getContext();
 
-        mDefaultBackgroundColor =
-                ContextCompat.getColor(context, Helpers.getThemeAttr(context, R.attr.cardDefaultBackground));
-        mDefaultTextColor =
-                ContextCompat.getColor(context, R.color.card_default_text);
-        mNewContentBackgroundColor =
-                ContextCompat.getColor(context, R.color.dark_red);
-        mSelectedBackgroundColor =
-                ContextCompat.getColor(context, Helpers.getThemeAttr(context, R.attr.cardSelectedBackground));
-        mSelectedTextColor =
-                ContextCompat.getColor(context, R.color.card_selected_text_grey);
+        mDefaultTextColor = ContextCompat.getColor(context, R.color.tubio_text_primary);
+        mSelectedTextColor = ContextCompat.getColor(context, R.color.tubio_focus_text);
+        mNewContentTextColor = ContextCompat.getColor(context, R.color.tubio_text_primary);
 
         updateDimensions(context);
 
         @SuppressLint("InflateParams")
         View container = LayoutInflater.from(context).inflate(R.layout.channel_card, null);
-        container.setBackgroundColor(mDefaultBackgroundColor);
-        //if (VERSION.SDK_INT >= 23 && MainUIData.instance(context).isUiTweakEnabled(MainUIData.UI_TWEAK_ROUNDED_CORNERS)) {
-        //    container.setForeground(ContextCompat.getDrawable(context, R.drawable.lb_card_outline));
-        //}
+        // TUBIO: pill background (glass / white when focused) comes from the layout's selector
 
         TextView textView = container.findViewById(R.id.channel_title);
-        textView.setBackgroundColor(mDefaultBackgroundColor);
         textView.setTextColor(mDefaultTextColor);
+        ViewUtil.setCircleOutline(container.findViewById(R.id.channel_image));
 
         boolean autoScrollEnabled = isCardTextAutoScrollEnabled(context);
         if (autoScrollEnabled) {
@@ -70,11 +58,10 @@ public class ChannelCardPresenter extends LongClickPresenter {
         }
 
         container.setOnFocusChangeListener((v, hasFocus) -> {
-            int backgroundColor = hasFocus ? mSelectedBackgroundColor :
-                    textView.getTag(R.id.channel_new_content) != null ? mNewContentBackgroundColor : mDefaultBackgroundColor;
-            int textColor = hasFocus ? mSelectedTextColor : mDefaultTextColor;
-            
-            textView.setBackgroundColor(backgroundColor);
+            boolean hasNewContent = textView.getTag(R.id.channel_new_content) != null;
+            // New content keeps its accent pill (white text); otherwise text turns dark on the white pill
+            int textColor = hasNewContent ? mNewContentTextColor : hasFocus ? mSelectedTextColor : mDefaultTextColor;
+
             textView.setTextColor(textColor);
 
             if (!autoScrollEnabled) {
@@ -104,7 +91,8 @@ public class ChannelCardPresenter extends LongClickPresenter {
         textView.setText(video.getTitle());
 
         // We should setup props each time because object may be reused by the underlying RecyclerView
-        textView.setBackgroundColor(video.hasNewContent ? mNewContentBackgroundColor : mDefaultBackgroundColor);
+        textView.setBackgroundResource(video.hasNewContent ? R.drawable.tubio_card_accent_pill : 0);
+        textView.setTextColor(video.hasNewContent ? mNewContentTextColor : viewHolder.view.hasFocus() ? mSelectedTextColor : mDefaultTextColor);
         textView.setTag(R.id.channel_new_content, video.hasNewContent ? true : null);
 
 

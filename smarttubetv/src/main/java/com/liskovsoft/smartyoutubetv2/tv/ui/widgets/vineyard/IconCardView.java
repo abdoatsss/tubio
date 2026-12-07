@@ -38,7 +38,7 @@ public class IconCardView extends BaseCardView {
         setFocusableInTouchMode(true);
         //setCardType(CARD_TYPE_INFO_UNDER);
         setCardType(CARD_TYPE_MAIN_ONLY);
-        setBackgroundResource(R.color.primary_dark);
+        setBackgroundResource(R.drawable.tubio_glass_card);
 
         LayoutInflater inflater = LayoutInflater.from(getContext());
         View view = inflater.inflate(R.layout.view_options_item, this);

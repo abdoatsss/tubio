@@ -1,42 +1,38 @@
-# Privacy Policy for SmartTube (F-Droid Build)
+# Privacy
 
-**Last Updated:** March 21, 2026
+Tubio is a client-side app. The Tubio project runs no servers and receives no data from you.
 
-This Privacy Policy applies specifically to the **F-Droid flavor** of SmartTube (Package ID: `app.smarttube.fdroid`). This version is specifically hardened for user privacy and compliance with F-Droid’s inclusion policy.
+## What Tubio does not do
 
-## 1. Scope of this Policy
-This document covers the **F-Droid build** only. Other versions or "flavors" of the application (e.g., Stable, Beta) may contain additional features such as self-update mechanisms or crash reporting that are removed in this specific F-Droid release.
+- No analytics, telemetry, ads SDKs or crash reporting are included.
+- No accounts of its own. There is no Tubio login.
 
-## 2. Data Collection and Processing
-* **No Backend:** The F-Droid build of SmartTube operates entirely as a client-side application. It does not communicate with any developer-controlled servers.
-* **No Telemetry or Analytics:** This version contains no tracking code, telemetry, or analytics frameworks (e.g., no Firebase, no Crashlytics). We do not monitor how you use the app.
-* **No Update Tracking:** The self-update mechanism is disabled in this flavor. Updates are handled exclusively through the F-Droid client.
+## Update checks
 
-## 3. Third-Party Services (YouTube/Google)
-* **Authentication:** When you sign in, the application uses the official Google OAuth 2.0 flow. This is a secure method that allows you to authorize the app without sharing your password with the developer.
-* **Local Storage:** Authentication tokens are stored exclusively on your device's secure local storage. They are never transmitted to, or stored by, the developer.
-* **Data Flow:** Video data and account information are fetched directly from YouTube/Google servers to your device.
+Official release builds look for a new version by downloading a small file (`tubio.json`) from the project's GitHub Releases page. This is an ordinary web request to GitHub, which sees your IP address like any website does; no account or usage data is sent. When an update exists, Tubio downloads the APK from the same release and asks you before installing it. You can switch automatic checks off in Settings > About. Debug builds never check.
 
-## 4. Community-Driven Services & Third-Party APIs
-To provide core functionality and enhanced features, the application communicates with the following community-driven services:
-* **SponsorBlock:** The app sends the ID of the video being viewed to the SponsorBlock API to retrieve crowd-sourced skip segments.
-* **DeArrow:** The app sends the ID of the video being viewed to the DeArrow API to retrieve crowd-sourced titles.
-* **Return YouTube Dislike (RYD):** The app sends the Video ID to the RYD API to retrieve estimated dislike counts.
-* **Anonymous Metadata Requests:** These requests are "read-only" and do not include personal identifiers, Google account tokens, or user-specific profile data. 
-* **General API Communication:** The application may communicate with other third-party infrastructure (such as official YouTube/Google endpoints) solely to fetch media content and metadata required for the application to function. These functional requests do not involve the collection or storage of personal user data by the developer.
+## Your YouTube account
 
-## 5. Automated Decision-Making and Profiling
-In accordance with **GDPR Article 15**, we confirm for this build:
-* **No Profiling:** We do not track user behavior to build profiles.
-* **No Automated Decisions:** The app does not use algorithms or AI to make decisions about users or to manipulate content ranking. Content is served as-is from the YouTube API.
+- Signing in uses Google's device sign-in flow: you approve Tubio on your phone or computer, and your password is never entered on the TV or shared with Tubio.
+- The sign-in token is stored only on your TV device and is sent only to Google/YouTube.
+- Videos, recommendations and account data are loaded directly from YouTube's servers to your device.
 
-## 6. External Links & Donations
-The application contains static links and addresses for project documentation (GitHub) and donations (e.g., PayPal, Patreon, Bitcoin, Ethereum, and other cryptocurrencies).
-* **Manual Action Only:** These links do not trigger automatically. No data is transmitted until the user manually clicks a link or copies an address.
-* **Third-Party Policies:** Once you leave the application to a donation platform or use a third-party wallet, your data is governed by the privacy policy of those respective services.
+## Optional community services
 
-## 7. Your Rights (GDPR / CCPA)
-Because this specific build flavor does not store or transmit personal data to the developer, we hold no identifiable records (names, emails, IPs) associated with your identity. Therefore, we have no data to provide or delete upon request.
+Inherited from SmartTube, these features send the ID of the video you are watching (no account data) to community-run services when they are enabled in the settings:
 
-## 8. Contact
-For technical inquiries regarding the privacy architecture of the F-Droid build, please open an issue on the official GitHub repository.
+- **SponsorBlock**: crowd-sourced skip segments.
+- **DeArrow**: crowd-sourced titles and thumbnails.
+- **Return YouTube Dislike**: estimated dislike counts.
+
+## External links
+
+Links in the About screen (source code, issues) are shown as QR codes generated by a third-party QR service, and they only open when you select them.
+
+## Google components on your device
+
+Your Android TV device itself, including Google Play services, may collect data under Google's own privacy policy. This is outside of Tubio's control.
+
+## Questions
+
+Open an issue at https://github.com/abdoatsss/tubio/issues.

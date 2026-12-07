@@ -91,6 +91,9 @@ public class MotherActivity extends FragmentActivity {
             //}
         }
 
+        // TUBIO: colour scheme = palette overlay (glass fills, page background, accent). Must run before setContentView.
+        applyPalette();
+
         if (mIsOculusQuestFixEnabled && VERSION.SDK_INT != 26) {
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
         }
@@ -248,6 +251,13 @@ public class MotherActivity extends FragmentActivity {
 
     public ScreensaverManager getScreensaverManager() {
         return mScreensaverManager;
+    }
+
+    private void applyPalette() {
+        int paletteResId = MainUIData.instance(this).getColorScheme().paletteThemeResId;
+        if (paletteResId > 0) {
+            getTheme().applyStyle(paletteResId, true);
+        }
     }
 
     protected void initTheme() {

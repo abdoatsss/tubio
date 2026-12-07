@@ -1,7 +1,7 @@
 package com.liskovsoft.smartyoutubetv2.tv.presenter;
 
 import android.content.res.Resources;
-import android.graphics.Color;
+import android.graphics.Typeface;
 import android.view.Gravity;
 import android.view.ViewGroup;
 import android.widget.TextView;
@@ -28,9 +28,10 @@ public class GridItemPresenter extends Presenter {
         view.setLayoutParams(new ViewGroup.LayoutParams(width, height));
         view.setFocusable(true);
         view.setFocusableInTouchMode(true);
-        view.setBackgroundColor(ContextCompat.getColor(parent.getContext(),
-                R.color.card_default_background));
-        view.setTextColor(Color.WHITE);
+        // TUBIO: glass tile, white when focused
+        view.setBackgroundResource(R.drawable.tubio_card_tile_selector);
+        view.setTextColor(ContextCompat.getColorStateList(parent.getContext(), R.color.tubio_card_text_on_tile));
+        view.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         view.setGravity(Gravity.CENTER);
         return new ViewHolder(view);
     }

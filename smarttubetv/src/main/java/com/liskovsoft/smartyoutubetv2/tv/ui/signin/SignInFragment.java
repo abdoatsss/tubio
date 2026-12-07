@@ -1,34 +1,42 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.signin;
 
-import android.graphics.drawable.Drawable;
+import android.graphics.Bitmap;
+import android.graphics.drawable.BitmapDrawable;
 import android.os.Bundle;
 import android.text.TextUtils;
+import android.view.Gravity;
+import android.view.LayoutInflater;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
-import androidx.leanback.app.GuidedStepSupportFragment;
-import androidx.leanback.widget.GuidanceStylist;
-import androidx.leanback.widget.GuidedAction;
-import com.bumptech.glide.Glide;
-import com.bumptech.glide.load.DataSource;
-import com.bumptech.glide.load.engine.GlideException;
-import com.bumptech.glide.request.RequestListener;
-import com.bumptech.glide.request.target.Target;
-import com.liskovsoft.sharedutils.mylogger.Log;
+import androidx.fragment.app.Fragment;
+
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.SignInPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.views.SignInView;
 import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
 import com.liskovsoft.smartyoutubetv2.tv.R;
-import com.liskovsoft.smartyoutubetv2.tv.util.ViewUtil;
+import com.liskovsoft.smartyoutubetv2.tv.ui.widgets.glass.ConvxMotion;
+import com.liskovsoft.smartyoutubetv2.tv.ui.widgets.glass.TubioFocus;
 
-import java.util.List;
-
-public class SignInFragment extends GuidedStepSupportFragment implements SignInView {
-    private static final String TAG = SignInFragment.class.getSimpleName();
-    private static final int CONTINUE = 2;
-    private static final int OPEN_BROWSER = 3;
+/**
+ * Tubio sign-in. QR code (drawn on device) on the left, URL + code chips on the right.
+ * Reached only when the user adds a profile ("+" in Who's watching, or Settings > Accounts > Add account).
+ */
+public class SignInFragment extends Fragment implements SignInView {
     private SignInPresenter mSignInPresenter;
     private String mFullSignInUrl;
+    private View mRoot;
+    private ImageView mQrView;
+    private TextView mUrlView;
+    private LinearLayout mCodeView;
+    private TextView mStatusView;
+    private View mSpinner;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -36,6 +44,39 @@ public class SignInFragment extends GuidedStepSupportFragment implements SignInV
 
         mSignInPresenter = SignInPresenter.instance(getContext());
         mSignInPresenter.setView(this);
+    }
+
+    @Override
+    public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle savedInstanceState) {
+        View view = inflater.inflate(R.layout.tubio_signin_fragment, container, false);
+
+        mRoot = view.findViewById(R.id.tubio_signin_root);
+        mQrView = view.findViewById(R.id.tubio_signin_qr);
+        mUrlView = view.findViewById(R.id.tubio_signin_url);
+        mCodeView = view.findViewById(R.id.tubio_signin_code);
+        mStatusView = view.findViewById(R.id.tubio_signin_status);
+        mSpinner = view.findViewById(R.id.tubio_signin_spinner);
+
+        View cancel = view.findViewById(R.id.tubio_signin_cancel);
+        View browser = view.findViewById(R.id.tubio_signin_browser);
+        TubioFocus.attach(cancel, TubioFocus.SCALE_PILL);
+        TubioFocus.attach(browser, TubioFocus.SCALE_PILL);
+        cancel.setOnClickListener(v -> mSignInPresenter.onActionClicked());
+        browser.setOnClickListener(v -> {
+            if (mFullSignInUrl != null) {
+                Utils.openLinkExt(getContext(), mFullSignInUrl);
+            }
+        });
+        browser.setVisibility(View.GONE); // shown once there is a link to open
+        cancel.requestFocus();
+
+        // Nothing code-related is visible until a real code arrives
+        mQrView.setVisibility(View.INVISIBLE);
+
+        mRoot.setAlpha(0f);
+        ConvxMotion.animateFade(mRoot, 1f, ConvxMotion.fadeInDurationMs());
+
+        return view;
     }
 
     @Override
@@ -53,37 +94,73 @@ public class SignInFragment extends GuidedStepSupportFragment implements SignInV
 
     @Override
     public void showCode(String userCode, String signInUrl) {
-        setTitle(userCode, signInUrl, null);
+        showCode(userCode, signInUrl, null);
     }
 
     @Override
     public void showCode(String userCode, String signInUrl, String fullSignInUrl) {
-        setTitle(userCode, signInUrl, fullSignInUrl);
-    }
-
-    private void setTitle(String userCode, String signInUrl, String fullSignInUrl) {
-        if (getContext() == null || TextUtils.isEmpty(userCode)) {
+        if (getContext() == null || mRoot == null || TextUtils.isEmpty(userCode)) {
             return;
         }
 
-        getGuidanceStylist().getTitleView().setText(userCode);
+        if (TextUtils.isEmpty(signInUrl)) {
+            // Presenter reports errors as (message, "")
+            mSpinner.setVisibility(View.GONE);
+            mStatusView.setText(userCode);
+            return;
+        }
 
         mFullSignInUrl = fullSignInUrl != null ? fullSignInUrl : signInUrl;
 
-        Glide.with(getContext())
-                .load(Utils.toQrCodeLink(mFullSignInUrl))
-                .placeholder(R.drawable.activate_account_qrcode)
-                .apply(ViewUtil.glideOptions())
-                .error(R.drawable.activate_account_qrcode)
-                .listener(mErrorListener)
-                .into(getGuidanceStylist().getIconView());
+        mUrlView.setText(signInUrl.replaceFirst("^https?://", "").replaceFirst("^www\\.", ""));
+        setCodeChips(userCode);
 
-        String description = getString(R.string.signin_view_description, signInUrl);
-        int start = description.indexOf(signInUrl);
-        int end = start + signInUrl.length();
-        CharSequence coloredDescription = Utils.color(description, ContextCompat.getColor(getContext(), R.color.red), start, end);
+        Bitmap qr = TubioQrCode.encode(mFullSignInUrl);
+        if (qr != null) {
+            BitmapDrawable drawable = new BitmapDrawable(getResources(), qr);
+            drawable.setFilterBitmap(false); // crisp modules when scaled up
+            mQrView.setImageDrawable(drawable);
+            mQrView.setAlpha(0f);
+            mQrView.setVisibility(View.VISIBLE);
+            ConvxMotion.animateArtworkReveal(mQrView, 1f);
+        }
 
-        getGuidanceStylist().getDescriptionView().setText(coloredDescription);
+        mSpinner.setVisibility(View.VISIBLE);
+        mStatusView.setText(R.string.tubio_signin_waiting);
+
+        View browser = getView() != null ? getView().findViewById(R.id.tubio_signin_browser) : null;
+        if (browser != null) {
+            browser.setVisibility(View.VISIBLE);
+        }
+    }
+
+    private void setCodeChips(String userCode) {
+        mCodeView.removeAllViews();
+
+        String[] groups = userCode.trim().split("[\\s\\-]+");
+        float density = getResources().getDisplayMetrics().density;
+
+        for (String group : groups) {
+            if (group.isEmpty()) {
+                continue;
+            }
+            TextView chip = new TextView(getContext());
+            chip.setText(group);
+            chip.setTextSize(26);
+            chip.setLetterSpacing(0.14f);
+            chip.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+            chip.setTextColor(ContextCompat.getColor(getContext(), R.color.tubio_text_primary));
+            chip.setGravity(Gravity.CENTER);
+            chip.setBackgroundResource(R.drawable.tubio_glass_pill);
+            int padH = (int) (16 * density);
+            int padV = (int) (8 * density);
+            chip.setPadding(padH, padV, padH, padV);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            int margin = (int) (5 * density);
+            lp.setMargins(margin, 0, margin, 0);
+            mCodeView.addView(chip, lp);
+        }
     }
 
     @Override
@@ -92,50 +169,4 @@ public class SignInFragment extends GuidedStepSupportFragment implements SignInV
             getActivity().finish();
         }
     }
-
-    @Override
-    @NonNull
-    public GuidanceStylist.Guidance onCreateGuidance(@NonNull Bundle savedInstanceState) {
-        String title = getString(R.string.signin_view_title);
-        String description = getString(R.string.signin_view_description, "");
-        return new GuidanceStylist.Guidance(title, description, "", ContextCompat.getDrawable(getContext(), R.drawable.activate_account_qrcode));
-    }
-
-    @Override
-    public void onCreateActions(@NonNull List<GuidedAction> actions, Bundle savedInstanceState) {
-        GuidedAction login = new GuidedAction.Builder()
-                .id(CONTINUE)
-                .title(getString(R.string.signin_view_action_text))
-                .build();
-        GuidedAction openBrowser = new GuidedAction.Builder()
-                .id(OPEN_BROWSER)
-                .title(getString(R.string.login_from_browser))
-                .build();
-        actions.add(login);
-        actions.add(openBrowser);
-    }
-
-    @Override
-    public void onGuidedActionClicked(GuidedAction action) {
-        if (action.getId() == CONTINUE) {
-            mSignInPresenter.onActionClicked();
-        } else if (action.getId() == OPEN_BROWSER) {
-            if (mFullSignInUrl != null) {
-                Utils.openLinkExt(getContext(), mFullSignInUrl);
-            }
-        }
-    }
-
-    private final RequestListener<Drawable> mErrorListener = new RequestListener<Drawable>() {
-        @Override
-        public boolean onLoadFailed(@Nullable GlideException e, Object model, Target<Drawable> target, boolean isFirstResource) {
-            Log.e(TAG, "Glide load failed: " + e);
-            return false;
-        }
-
-        @Override
-        public boolean onResourceReady(Drawable resource, Object model, Target<Drawable> target, DataSource dataSource, boolean isFirstResource) {
-            return false;
-        }
-    };
 }

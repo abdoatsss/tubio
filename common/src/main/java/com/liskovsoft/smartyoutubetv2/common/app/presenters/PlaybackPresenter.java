@@ -114,6 +114,8 @@ public class PlaybackPresenter extends BasePresenter<PlaybackView> implements Pl
             return;
         }
 
+        com.liskovsoft.smartyoutubetv2.common.utils.TubioMusicLauncher.pauseMusic(getContext());
+
         if (getView() != null && getView().isEmbed()) { // switching from the embed player to the fullscreen one
             // The embed player doesn't disposed properly
             // NOTE: don't release after init check because this depends on timings

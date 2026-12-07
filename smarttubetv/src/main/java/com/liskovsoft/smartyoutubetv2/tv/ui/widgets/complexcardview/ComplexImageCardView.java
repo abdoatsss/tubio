@@ -79,6 +79,20 @@ public class ComplexImageCardView extends ImageCardView {
         }
     }
 
+    public void setBadgeLive(boolean live) {
+        mComplexImageView.setBadgeLive(live);
+    }
+
+    @Override
+    protected void onFocusChanged(boolean gainFocus, int direction, android.graphics.Rect previouslyFocusedRect) {
+        super.onFocusChanged(gainFocus, direction, previouslyFocusedRect);
+
+        // TUBIO: scale is done once by Leanback FocusHighlight; ring + shadow are toggled here
+        if (mComplexImageView != null) {
+            mComplexImageView.setFocusRingVisible(gainFocus);
+        }
+    }
+
     public void setBadgeColor(int color) {
         mComplexImageView.setBadgeColor(color);
     }

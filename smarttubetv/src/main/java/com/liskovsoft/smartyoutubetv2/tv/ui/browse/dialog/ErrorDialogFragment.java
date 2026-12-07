@@ -46,6 +46,11 @@ public class ErrorDialogFragment extends ErrorSupportFragment implements BrowseS
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+
+        // TUBIO: ambient gradient instead of leanback's flat translucent black
+        if (getContext() != null) {
+            setBackgroundDrawable(ContextCompat.getDrawable(getContext(), R.drawable.tubio_browse_empty_bg));
+        }
     }
 
     @Override
@@ -61,7 +66,7 @@ public class ErrorDialogFragment extends ErrorSupportFragment implements BrowseS
         }
 
         if (mDialogData instanceof CategoryEmptyError || mDialogData instanceof SignInError) {
-            setImageDrawable(ContextCompat.getDrawable(getActivity(), R.drawable.lb_ic_sad_cloud));
+            setImageDrawable(ContextCompat.getDrawable(getActivity(), R.drawable.tubio_profiles_ic_person)); // TUBIO: glass disc, no sad cloud
         }
 
         setMessage(mDialogData.getMessage());
@@ -73,7 +78,7 @@ public class ErrorDialogFragment extends ErrorSupportFragment implements BrowseS
         }
 
         if (mDialogData.getActionText() != null) {
-            setButtonText(mDialogData.getActionText());
+            setButtonText(toSentenceCase(mDialogData.getActionText()));
             setButtonClickListener(v -> mDialogData.onAction());
         } else {
             Button mButton = (Button) Helpers.getField(this, "mButton");
@@ -82,6 +87,17 @@ public class ErrorDialogFragment extends ErrorSupportFragment implements BrowseS
                 mButton.setVisibility(View.GONE);
             }
         }
+    }
+
+    /**
+     * TUBIO: "SIGN IN" -> "Sign in" (calm buttons). Mixed-case strings are kept as is.
+     */
+    private static String toSentenceCase(String text) {
+        if (text == null || text.length() < 2 || !text.equals(text.toUpperCase())) {
+            return text;
+        }
+
+        return text.charAt(0) + text.substring(1).toLowerCase();
     }
 
     @Override

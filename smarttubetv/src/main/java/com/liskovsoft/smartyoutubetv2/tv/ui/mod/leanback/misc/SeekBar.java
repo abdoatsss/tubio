@@ -29,6 +29,7 @@ import android.util.AttributeSet;
 import android.view.MotionEvent;
 import android.view.View;
 import androidx.annotation.RestrictTo;
+import androidx.core.content.ContextCompat;
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
 import androidx.leanback.R;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.SeekBarSegment;
@@ -92,16 +93,17 @@ public final class SeekBar extends View {
     public SeekBar(Context context, AttributeSet attrs) {
         super(context, attrs);
         setWillNotDraw(false);
-        mBackgroundPaint.setColor(Color.GRAY);
-        mSecondProgressPaint.setColor(Color.LTGRAY);
-        mProgressPaint.setColor(Color.RED);
+        // TUBIO: translucent white track, white fill, thin bar (4dp) that grows to 8dp when focused
+        mBackgroundPaint.setColor(ContextCompat.getColor(context, com.liskovsoft.smartyoutubetv2.tv.R.color.tubio_progress_track));
+        mSecondProgressPaint.setColor(ContextCompat.getColor(context, com.liskovsoft.smartyoutubetv2.tv.R.color.tubio_progress_buffer));
+        mProgressPaint.setColor(ContextCompat.getColor(context, com.liskovsoft.smartyoutubetv2.tv.R.color.tubio_progress_fill));
         mKnobPaint.setColor(Color.WHITE);
         mBarHeight = context.getResources().getDimensionPixelSize(
-                R.dimen.lb_playback_transport_progressbar_bar_height);
+                com.liskovsoft.smartyoutubetv2.tv.R.dimen.tubio_player_bar_height);
         mActiveBarHeight = context.getResources().getDimensionPixelSize(
-                R.dimen.lb_playback_transport_progressbar_active_bar_height);
+                com.liskovsoft.smartyoutubetv2.tv.R.dimen.tubio_player_bar_height_active);
         mActiveRadius = context.getResources().getDimensionPixelSize(
-                R.dimen.lb_playback_transport_progressbar_active_radius);
+                com.liskovsoft.smartyoutubetv2.tv.R.dimen.tubio_player_bar_knob_active);
     }
 
     /**
@@ -327,6 +329,7 @@ public final class SeekBar extends View {
             SeekBarRectangle rect = new SeekBarRectangle();
             rect.rect.set(leftPixels, verticalPadding, rightPixels, height - verticalPadding);
             rect.paint.setColor(segment.color);
+            rect.paint.setAlpha(170); // TUBIO: subtle segments
             mSeekBarRectangles.add(rect);
         }
 

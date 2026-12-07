@@ -17,43 +17,31 @@ import com.liskovsoft.smartyoutubetv2.tv.R;
 import com.liskovsoft.smartyoutubetv2.tv.util.ViewUtil;
 
 public class SettingsCardPresenter extends Presenter {
-    private int mDefaultBackgroundColor;
     private int mDefaultTextColor;
-    private int mSelectedBackgroundColor;
     private int mSelectedTextColor;
 
     @Override
     public ViewHolder onCreateViewHolder(ViewGroup parent) {
         Context context = parent.getContext();
 
-        mDefaultBackgroundColor =
-                ContextCompat.getColor(context, Helpers.getThemeAttr(context, R.attr.cardDefaultBackground));
-        mDefaultTextColor =
-                ContextCompat.getColor(context, R.color.card_default_text);
-        mSelectedBackgroundColor =
-                ContextCompat.getColor(context, R.color.card_selected_background_white);
-        mSelectedTextColor =
-                ContextCompat.getColor(context, R.color.card_selected_text_grey);
+        mDefaultTextColor = ContextCompat.getColor(context, R.color.tubio_text_primary);
+        mSelectedTextColor = ContextCompat.getColor(context, R.color.tubio_focus_text);
 
         @SuppressLint("InflateParams")
         View container = LayoutInflater.from(context).inflate(R.layout.settings_card, null);
-        container.setBackgroundColor(mDefaultBackgroundColor);
-        //if (VERSION.SDK_INT >= 23 && MainUIData.instance(context).isUiTweakEnabled(MainUIData.UI_TWEAK_ROUNDED_CORNERS)) {
-        //    container.setForeground(ContextCompat.getDrawable(context, R.drawable.lb_card_outline));
-        //}
+        // TUBIO: tile background (glass / white when focused) comes from the layout's selector
 
         TextView textView = container.findViewById(R.id.settings_title);
-        textView.setBackgroundColor(mDefaultBackgroundColor);
+        ImageView iconView = container.findViewById(R.id.settings_image);
         textView.setTextColor(mDefaultTextColor);
 
         ViewUtil.setTextScrollSpeed(textView, getCardTextScrollSpeed(context));
 
         container.setOnFocusChangeListener((v, hasFocus) -> {
-            int backgroundColor = hasFocus ? mSelectedBackgroundColor : mDefaultBackgroundColor;
             int textColor = hasFocus ? mSelectedTextColor : mDefaultTextColor;
-            
-            textView.setBackgroundColor(backgroundColor);
+
             textView.setTextColor(textColor);
+            iconView.setColorFilter(textColor); // icons turn dark on the white tile
 
             if (hasFocus) {
                 ViewUtil.enableMarquee(textView);
@@ -77,6 +65,7 @@ public class SettingsCardPresenter extends Presenter {
             Context context = viewHolder.view.getContext();
             ImageView imageView = viewHolder.view.findViewById(R.id.settings_image);
             imageView.setImageDrawable(ContextCompat.getDrawable(context, settingsItem.imageResId));
+            imageView.setColorFilter(viewHolder.view.hasFocus() ? mSelectedTextColor : mDefaultTextColor);
             imageView.setVisibility(View.VISIBLE);
         }
     }

@@ -29,7 +29,11 @@ import java.util.Locale;
 
 public class RemoteController extends BasePlayerController implements OnDataChange {
     private static final String TAG = RemoteController.class.getSimpleName();
-    private static final long APP_INIT_DELAY_MS = 10_000;
+    private static final long APP_INIT_DELAY_MS = 2_000; // TUBIO: was 10s, a phone cast right after launch was lost
+    private static final long RETRY_MIN_MS = 3_000;
+    private static final long RETRY_MAX_MS = 60_000;
+    private long mRetryDelayMs = RETRY_MIN_MS;
+    private final Runnable mRelisten = this::relisten;
     private final Runnable mStartListeningInt = this::startListeningInt;
     private final RemoteControlService mRemoteControlService;
     private final RemoteControlData mRemoteControlData;
@@ -246,27 +250,46 @@ public class RemoteController extends BasePlayerController implements OnDataChan
             return;
         }
 
+        // TUBIO: the session used to end for good on any error (with an error toast) or when the lounge loop stopped,
+        // and phones could no longer cast until the app was reopened. Now it reconnects with a backoff.
         mListeningAction = mRemoteControlService.getCommandObserve()
                 .subscribe(
-                        this::processCommand,
+                        command -> {
+                            mRetryDelayMs = RETRY_MIN_MS;
+                            processCommand(command);
+                        },
                         error -> {
-                            String msg = "startListening error: " + error.getMessage();
-                            Log.e(TAG, msg);
-                            MessageHelpers.showLongMessage(getContext(), msg);
+                            Log.e(TAG, "startListening error: %s", error.getMessage());
+                            scheduleRelisten();
                         },
                         () -> {
-                            // Some users seeing this.
-                            // This msg couldn't appear in normal situation.
-                            Log.d(TAG, "Remote session has been closed");
-                            //MessageHelpers.showMessage(getActivity(), R.string.remote_session_closed);
+                            Log.d(TAG, "Remote session has been closed. Reconnecting...");
+                            scheduleRelisten();
                         }
                 );
+    }
+
+    private void scheduleRelisten() {
+        if (!mRemoteControlData.isRemoteListeningEnabled()) {
+            return;
+        }
+
+        long delayMs = mRetryDelayMs;
+        mRetryDelayMs = Math.min(mRetryDelayMs * 2, RETRY_MAX_MS);
+        Utils.removeCallbacks(mRelisten);
+        Utils.postDelayed(mRelisten, delayMs);
+    }
+
+    private void relisten() {
+        if (mRemoteControlData.isRemoteListeningEnabled()) {
+            startListeningInt();
+        }
     }
 
     private void stopListening() {
         RxHelper.disposeActions(mListeningAction, mPostStartPlayAction, mPostStateAction, mPostVolumeAction);
         unregisterVolumeObserver();
-        Utils.removeCallbacks(mStartListeningInt);
+        Utils.removeCallbacks(mStartListeningInt, mRelisten);
     }
 
     private void processCommand(Command command) {

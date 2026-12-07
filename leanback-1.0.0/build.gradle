@@ -39,6 +39,6 @@ dependencies {
     implementation 'androidx.media:media:' + mediaXVersion
     implementation 'androidx.interpolator:interpolator:' + interpolatorXVersion
 
-    implementation project(':fragment-1.1.0')
+    implementation 'androidx.fragment:fragment:1.8.9'
     implementation project(':sharedutils')
 }

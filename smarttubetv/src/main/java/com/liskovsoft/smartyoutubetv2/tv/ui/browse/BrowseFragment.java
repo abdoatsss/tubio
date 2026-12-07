@@ -1,5 +1,6 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse;
 
+import android.graphics.Color;
 import android.graphics.drawable.Drawable;
 import android.os.Bundle;
 import android.os.Handler;
@@ -7,6 +8,7 @@ import android.os.Looper;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
 
 import androidx.annotation.NonNull;
 import androidx.core.content.ContextCompat;
@@ -38,6 +40,15 @@ import com.liskovsoft.smartyoutubetv2.tv.presenter.IconHeaderItemPresenter;
 import com.liskovsoft.smartyoutubetv2.tv.ui.browse.dialog.ErrorDialogFragment;
 import com.liskovsoft.smartyoutubetv2.tv.ui.mod.leanback.headers.ExtendedHeadersSupportFragment;
 import com.liskovsoft.smartyoutubetv2.tv.ui.mod.leanback.misc.ProgressBarManager;
+import com.liskovsoft.smartyoutubetv2.tv.ui.widgets.browse.NavigateTitleView;
+import com.liskovsoft.smartyoutubetv2.tv.ui.widgets.browse.TubioSpotlightView;
+import com.liskovsoft.smartyoutubetv2.tv.ui.widgets.browse.TubioTabCapsule;
+import com.liskovsoft.smartyoutubetv2.common.prefs.MainUIData;
+import com.liskovsoft.mediaserviceinterfaces.data.MediaGroup;
+import androidx.leanback.widget.ObjectAdapter;
+
+import java.util.ArrayList;
+import java.util.List;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -45,7 +56,7 @@ import java.util.Map;
 /*
  * Main class to show BrowseFragment with header and rows of videos
  */
-public class BrowseFragment extends BrowseSupportFragment implements BrowseView {
+public class BrowseFragment extends BrowseSupportFragment implements BrowseView, SpotlightHost {
     private static final String TAG = BrowseFragment.class.getSimpleName();
     private ArrayObjectAdapter mSectionRowAdapter;
     private BrowsePresenter mBrowsePresenter;
@@ -56,6 +67,9 @@ public class BrowseFragment extends BrowseSupportFragment implements BrowseView 
     private boolean mIsFragmentCreated;
     private boolean mFocusOnContent;
     private CrashRestorer mCrashRestorer;
+    private TubioSpotlightView mSpotlight; // TUBIO: hero behind the rows
+    private TubioTabCapsule mCapsule; // TUBIO: glass tab capsule (top center)
+    private static final int MAX_CAPSULE_TABS = 6;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -96,7 +110,88 @@ public class BrowseFragment extends BrowseSupportFragment implements BrowseView 
 
         mProgressBarManager.setRootView((ViewGroup) root);
 
+        // TUBIO: spotlight hero behind everything else (rows, sidebar, title bar)
+        if (root instanceof ViewGroup && getContext() != null) {
+            mSpotlight = new TubioSpotlightView(getContext());
+            ((ViewGroup) root).addView(mSpotlight, 0,
+                    new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+
+        setupCapsule();
+
         return root;
+    }
+
+    /**
+     * TUBIO: top glass tab capsule. Tabs mirror the essential (default) sidebar sections, Settings excluded.
+     */
+    private void setupCapsule() {
+        if (!(getTitleView() instanceof NavigateTitleView)) {
+            return;
+        }
+
+        mCapsule = ((NavigateTitleView) getTitleView()).getTabCapsule();
+
+        if (mCapsule == null) {
+            return;
+        }
+
+        // TUBIO: users can switch the tab bar off (Settings > Appearance). The sidebar (LEFT / BACK) still has every section.
+        if (MainUIData.instance(getContext()).isUiTweakEnabled(MainUIData.UI_TWEAK_HIDE_TAB_BAR)) {
+            mCapsule.setVisibility(View.GONE);
+            mCapsule = null;
+            return;
+        }
+
+        mCapsule.setListener(new TubioTabCapsule.Listener() {
+            @Override
+            public void onTabSelected(int sectionId) {
+                int index = indexOf(sectionId);
+                if (index != getSelectedPosition()) {
+                    selectSection(index, false);
+                }
+            }
+
+            @Override
+            public void onMusic() {
+                com.liskovsoft.smartyoutubetv2.common.utils.TubioMusicLauncher.launch(getContext());
+            }
+
+            @Override
+            public void onSearch() {
+                SearchPresenter.instance(getContext()).startSearch(null);
+            }
+        });
+
+        mCapsule.setHiddenBySidebar(isShowingHeaders());
+        refreshCapsule();
+    }
+
+    private void refreshCapsule() {
+        if (mCapsule == null || mSectionRowAdapter == null) {
+            return;
+        }
+
+        List<TubioTabCapsule.Tab> tabs = new ArrayList<>();
+
+        for (Object item : mSectionRowAdapter.unmodifiableList()) {
+            if (tabs.size() >= MAX_CAPSULE_TABS) {
+                break;
+            }
+
+            if (!(item instanceof PageRow) || !(((PageRow) item).getHeaderItem() instanceof SectionHeaderItem)) {
+                continue;
+            }
+
+            BrowseSection section = ((SectionHeaderItem) ((PageRow) item).getHeaderItem()).getSection();
+
+            if (section.isDefault() && section.getType() != BrowseSection.TYPE_ERROR && section.getId() != MediaGroup.TYPE_SETTINGS) {
+                tabs.add(new TubioTabCapsule.Tab(section.getId(), section.getTitle()));
+            }
+        }
+
+        mCapsule.setTabs(tabs);
+        mCapsule.setActiveId(getSelectedHeaderId());
     }
 
     @Override
@@ -148,6 +243,41 @@ public class BrowseFragment extends BrowseSupportFragment implements BrowseView 
         );
 
         setOnSearchClickedListener(view -> SearchPresenter.instance(getContext()).startSearch(null));
+
+        // TUBIO: sidebar slide in/out. The hero text hides while the sidebar floats over it, and the sidebar's
+        // profile/search rows (outside the leanback list) must not be focusable while the panel is slid away.
+        setBrowseTransitionListener(new BrowseTransitionListener() {
+            @Override
+            public void onHeadersTransitionStart(boolean withHeaders) {
+                if (withHeaders) {
+                    setSidebarRowsFocusable(true);
+                }
+                if (mSpotlight != null) {
+                    mSpotlight.setSidebarShowing(withHeaders);
+                }
+                if (mCapsule != null) {
+                    mCapsule.setHiddenBySidebar(withHeaders);
+                }
+            }
+
+            @Override
+            public void onHeadersTransitionStop(boolean withHeaders) {
+                setSidebarRowsFocusable(withHeaders);
+            }
+        });
+    }
+
+    private void setSidebarRowsFocusable(boolean focusable) {
+        if (getHeadersSupportFragment() instanceof ExtendedHeadersSupportFragment) {
+            ((ExtendedHeadersSupportFragment) getHeadersSupportFragment()).setSidebarRowsFocusable(focusable);
+        }
+    }
+
+    @Override
+    public void onSpotlightVideo(Video video, boolean firstRow) {
+        if (mSpotlight != null) {
+            mSpotlight.setVideo(video, firstRow);
+        }
     }
 
     private void setupFragmentFactory() {
@@ -157,6 +287,19 @@ public class BrowseFragment extends BrowseSupportFragment implements BrowseView 
                     mBrowsePresenter.onSectionFocused(getSelectedHeaderId());
                 }
         );
+
+        // TUBIO: the hero is for video rows and single video grids. Shorts (portrait art), Settings/More grids, the two-pane
+        // uploads grid and error pages stay plain. Every section change clears the previous art.
+        mSectionFragmentFactory.setOnSectionTypeListener(type -> {
+            if (mSpotlight != null) {
+                mSpotlight.setActive(type == BrowseSection.TYPE_ROW
+                        || type == BrowseSection.TYPE_GRID);
+                mSpotlight.setSidebarShowing(isShowingHeaders());
+            }
+            if (mCapsule != null) {
+                mCapsule.setActiveId(getSelectedHeaderId());
+            }
+        });
 
         getMainFragmentRegistry().registerFragment(PageRow.class, mSectionFragmentFactory);
     }
@@ -178,6 +321,24 @@ public class BrowseFragment extends BrowseSupportFragment implements BrowseView 
         // This Adapter is used to render the MainFragment sidebar labels.
         mSectionRowAdapter = new ArrayObjectAdapter(new ListRowPresenter());
         setAdapter(mSectionRowAdapter);
+
+        // TUBIO: keep the tab capsule in sync with the section list
+        mSectionRowAdapter.registerObserver(new ObjectAdapter.DataObserver() {
+            @Override
+            public void onChanged() {
+                refreshCapsule();
+            }
+
+            @Override
+            public void onItemRangeInserted(int positionStart, int itemCount) {
+                refreshCapsule();
+            }
+
+            @Override
+            public void onItemRangeRemoved(int positionStart, int itemCount) {
+                refreshCapsule();
+            }
+        });
     }
 
     private void setupUi() {
@@ -188,19 +349,18 @@ public class BrowseFragment extends BrowseSupportFragment implements BrowseView 
         setHeadersState(HEADERS_ENABLED);
         setHeadersTransitionOnBackEnabled(true);
 
-        int brandColorRes = Helpers.getThemeAttr(getContext(), R.attr.brandColor);
-        int brandAccentColorRes = Helpers.getThemeAttr(getContext(), R.attr.brandAccentColor);
-
         updateBadge();
 
         // This title replaces badge in case one is null
         //setTitle(getString(R.string.browse_title));
 
-        // Set fastLane (or headers) background color
-        setBrandColor(ContextCompat.getColor(getContext(), brandColorRes));
+        // TUBIO: the sidebar is a floating glass panel (lb_headers_fragment.xml). A brand color would paint a solid
+        // rectangle on the headers grid (setBrandColor -> VerticalGridView.setBackgroundColor), so never use one,
+        // whatever the color scheme says.
+        setBrandColor(Color.TRANSPARENT);
 
-        // Set search icon color.
-        setSearchAffordanceColor(ContextCompat.getColor(getContext(), brandAccentColorRes));
+        // Title orbs are glass circles (see NavigateTitleView). The color only matters for the fallback orb background.
+        setSearchAffordanceColor(ContextCompat.getColor(getContext(), R.color.tubio_glass_fill_light));
 
         setHeaderPresenterSelector(new PresenterSelector() {
             private final Map<Integer, Presenter> mPresenterMap = new HashMap<>();
@@ -210,7 +370,7 @@ public class BrowseFragment extends BrowseSupportFragment implements BrowseView 
                 Presenter presenter = mPresenterMap.get(o.hashCode());
 
                 if (presenter == null) {
-                    presenter = new IconHeaderItemPresenter(getHeaderResId(o), getIconUrl(o));
+                    presenter = new IconHeaderItemPresenter(getHeaderResId(o), getIconUrl(o), BrowseFragment.this::isFirstPinnedHeader);
                     mPresenterMap.put(o.hashCode(), presenter);
                 }
 
@@ -235,8 +395,37 @@ public class BrowseFragment extends BrowseSupportFragment implements BrowseView 
         });
     }
 
+    /**
+     * TUBIO: first user-pinned channel/playlist gets a dimmed "Channels & Playlists" group label in the sidebar
+     */
+    private boolean isFirstPinnedHeader(Object row) {
+        int index = mSectionRowAdapter.indexOf(row);
+
+        if (index < 0 || !isPinnedHeader(row)) {
+            return false;
+        }
+
+        return index == 0 || !isPinnedHeader(mSectionRowAdapter.get(index - 1));
+    }
+
+    private boolean isPinnedHeader(Object row) {
+        if (!(row instanceof PageRow) || !(((PageRow) row).getHeaderItem() instanceof SectionHeaderItem)) {
+            return false;
+        }
+
+        BrowseSection section = ((SectionHeaderItem) ((PageRow) row).getHeaderItem()).getSection();
+
+        return !section.isDefault() && section.getType() != BrowseSection.TYPE_ERROR;
+    }
+
+    private void refreshGroupLabels() {
+        if (mSectionRowAdapter.size() > 0) {
+            mSectionRowAdapter.notifyArrayItemRangeChanged(0, mSectionRowAdapter.size());
+        }
+    }
+
     private int getSelectedHeaderId() {
-        if (getSelectedPosition() >= mSectionRowAdapter.size()) {
+        if (getSelectedPosition() < 0 || getSelectedPosition() >= mSectionRowAdapter.size()) {
             return -1;
         }
 
@@ -417,6 +606,10 @@ public class BrowseFragment extends BrowseSupportFragment implements BrowseView 
         } else {
             mSectionRowAdapter.add(index, pageRow);
         }
+
+        if (!header.isDefault()) {
+            refreshGroupLabels(); // pinned item: group label may have moved
+        }
     }
 
     private void removeHeader(BrowseSection header) {
@@ -431,6 +624,7 @@ public class BrowseFragment extends BrowseSupportFragment implements BrowseView 
 
         if (foundHeader != null) {
             mSectionRowAdapter.remove(foundHeader);
+            refreshGroupLabels();
         }
     }
 
@@ -523,7 +717,7 @@ public class BrowseFragment extends BrowseSupportFragment implements BrowseView 
 
         Drawable bridgeIcon = Utils.getDrawable(getContext(), splashPresenter.getBridgePackageName(), "app_icon");
 
-        // Top right corner logo
-        setBadgeDrawable(bridgeIcon != null ? bridgeIcon : appLogoRes > 0 ? ContextCompat.getDrawable(getContext(), appLogoRes) : null);
+        // Top right corner logo. TUBIO: big wordmark on every theme (some color schemes have no logo attr)
+        setBadgeDrawable(bridgeIcon != null ? bridgeIcon : ContextCompat.getDrawable(getContext(), appLogoRes > 0 ? appLogoRes : R.mipmap.app_logo));
     }
 }

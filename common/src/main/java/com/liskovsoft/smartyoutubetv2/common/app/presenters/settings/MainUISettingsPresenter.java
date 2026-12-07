@@ -13,6 +13,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.presenters.base.BasePresenter;
 import com.liskovsoft.smartyoutubetv2.common.prefs.DeArrowData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.GeneralData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.MainUIData;
+import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
 import com.liskovsoft.smartyoutubetv2.common.prefs.MainUIData.ColorScheme;
 import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerData;
 import com.liskovsoft.smartyoutubetv2.common.utils.ClickbaitRemover;
@@ -29,7 +30,9 @@ public class MainUISettingsPresenter extends BasePresenter<Void> {
     private final Runnable mOnFinish = () -> {
         if (mRestartApp) {
             mRestartApp = false;
-            MessageHelpers.showLongMessage(getContext(), R.string.msg_restart_app);
+            // TUBIO: apply right away (colour scheme, card size, home screen options). Users rarely kill a TV app,
+            // so "restart to apply" looked like the setting did nothing.
+            Utils.restartTheApp(getContext());
         }
     };
 
@@ -48,25 +51,63 @@ public class MainUISettingsPresenter extends BasePresenter<Void> {
     public void show() {
         AppDialogPresenter settingsPresenter = AppDialogPresenter.instance(getContext());
 
-        appendTopButtonsCategory(settingsPresenter);
+        // Essentials first
+        SettingsGrouping.appendButton(getContext(), settingsPresenter, getContext().getString(R.string.settings_language_country),
+                () -> LanguageSettingsPresenter.instance(getContext()).show());
         appendColorScheme(settingsPresenter);
-        if (Build.VERSION.SDK_INT > 19) {
-            appendCardTextScrollSpeed(settingsPresenter);
-        }
-        appendCardPreviews(settingsPresenter);
-        appendCardStyle(settingsPresenter);
-        appendThumbSource(settingsPresenter);
-        //appendCardTitleLines(settingsPresenter);
-        appendChannelSortingCategory(settingsPresenter);
-        //appendPlaylistsCategoryStyle(settingsPresenter);
         appendScaleUI(settingsPresenter);
         if (Build.VERSION.SDK_INT > 19) {
             appendVideoGridScale(settingsPresenter);
         }
-        //appendTimeFormatCategory(settingsPresenter);
-        appendMiscCategory(settingsPresenter);
+        appendHomeScreenCategory(settingsPresenter);
 
-        settingsPresenter.showDialog(getContext().getString(R.string.dialog_main_ui), mOnFinish);
+        // The long tail
+        SettingsGrouping.appendAdvanced(getContext(), settingsPresenter,
+                getContext().getString(R.string.tubio_settings_appearance) + " - " + getContext().getString(R.string.tubio_settings_advanced),
+                mOnFinish, dialog -> {
+            appendTopButtonsCategory(dialog);
+            if (Build.VERSION.SDK_INT > 19) {
+                appendCardTextScrollSpeed(dialog);
+            }
+            appendCardPreviews(dialog);
+            appendCardStyle(dialog);
+            appendThumbSource(dialog);
+            appendChannelSortingCategory(dialog);
+            appendMiscCategory(dialog);
+        });
+
+        settingsPresenter.showDialog(getContext().getString(R.string.tubio_settings_appearance), mOnFinish);
+    }
+
+    /**
+     * TUBIO: user requests. Big title on every row (readability) and switching the top tab bar off.
+     */
+    private void appendHomeScreenCategory(AppDialogPresenter settingsPresenter) {
+        List<OptionItem> options = new ArrayList<>();
+
+        options.add(UiOptionItem.from(getContext().getString(R.string.tubio_settings_title_every_row),
+                option -> {
+                    if (option.isSelected()) {
+                        mMainUIData.setUiTweakEnabled(MainUIData.UI_TWEAK_SPOTLIGHT_EVERY_ROW);
+                    } else {
+                        mMainUIData.setUiTweakDisabled(MainUIData.UI_TWEAK_SPOTLIGHT_EVERY_ROW);
+                    }
+                    mRestartApp = true;
+                },
+                mMainUIData.isUiTweakEnabled(MainUIData.UI_TWEAK_SPOTLIGHT_EVERY_ROW)));
+
+        options.add(UiOptionItem.from(getContext().getString(R.string.tubio_settings_tab_bar),
+                option -> {
+                    if (option.isSelected()) {
+                        mMainUIData.setUiTweakDisabled(MainUIData.UI_TWEAK_HIDE_TAB_BAR);
+                    } else {
+                        mMainUIData.setUiTweakEnabled(MainUIData.UI_TWEAK_HIDE_TAB_BAR);
+                    }
+                    mRestartApp = true;
+                },
+                !mMainUIData.isUiTweakEnabled(MainUIData.UI_TWEAK_HIDE_TAB_BAR)));
+
+        settingsPresenter.appendCheckedCategory(getContext().getString(R.string.tubio_settings_home_screen), options);
     }
 
     private void appendTopButtonsCategory(AppDialogPresenter settingsPresenter) {
@@ -261,7 +302,7 @@ public class MainUISettingsPresenter extends BasePresenter<Void> {
                     Helpers.floatEquals(scale, mMainUIData.getVideoGridScale())));
         }
 
-        settingsPresenter.appendRadioCategory(getContext().getString(R.string.video_grid_scale), options);
+        settingsPresenter.appendRadioCategory(getContext().getString(R.string.tubio_settings_card_size), options);
     }
 
     private void appendTimeFormatCategory(AppDialogPresenter settingsPresenter) {

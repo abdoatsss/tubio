@@ -1,6 +1,7 @@
 package com.liskovsoft.smartyoutubetv2.tv.presenter;
 
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.view.LayoutInflater;
@@ -10,6 +11,7 @@ import android.widget.ImageView;
 import android.widget.TextView;
 import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
+import androidx.core.widget.ImageViewCompat;
 import androidx.leanback.widget.HeaderItem;
 import androidx.leanback.widget.ListRow;
 import androidx.leanback.widget.PageRow;
@@ -26,26 +28,36 @@ import com.liskovsoft.smartyoutubetv2.tv.util.ViewUtil;
 
 public class IconHeaderItemPresenter extends RowHeaderPresenter {
     private static final String TAG = IconHeaderItemPresenter.class.getSimpleName();
-    private float mUnselectedAlpha;
     private final int mResId;
     private final String mIconUrl;
+    private final GroupStartResolver mGroupResolver;
     private Drawable mDefaultIcon;
 
+    /**
+     * TUBIO: tells whether a header is the first user-pinned item (channel/playlist), which gets a dimmed group label above it.
+     */
+    public interface GroupStartResolver {
+        boolean isGroupStart(Object row);
+    }
+
     public IconHeaderItemPresenter(int resId, String iconUrl) {
+        this(resId, iconUrl, null);
+    }
+
+    public IconHeaderItemPresenter(int resId, String iconUrl, GroupStartResolver groupResolver) {
         mResId = resId;
         mIconUrl = iconUrl;
+        mGroupResolver = groupResolver;
     }
 
     @Override
     public ViewHolder onCreateViewHolder(ViewGroup viewGroup) {
-        mUnselectedAlpha = viewGroup.getResources()
-                .getFraction(R.fraction.lb_browse_header_unselect_alpha, 1, 1);
         LayoutInflater inflater = (LayoutInflater) viewGroup.getContext()
                 .getSystemService(Context.LAYOUT_INFLATER_SERVICE);
         mDefaultIcon = new ColorDrawable(ContextCompat.getColor(viewGroup.getContext(), R.color.lb_grey));
 
-        View view = inflater.inflate(R.layout.icon_header_item, null);
-        view.setAlpha(mUnselectedAlpha); // Initialize icons to be at half-opacity.
+        // TUBIO: inflate against the parent so the row gets its XML layout params (match_parent pill)
+        View view = inflater.inflate(R.layout.icon_header_item, viewGroup, false);
 
         return new ViewHolder(view);
     }
@@ -69,19 +81,30 @@ public class IconHeaderItemPresenter extends RowHeaderPresenter {
                 Glide.with(rootView.getContext())
                         .load(mIconUrl)
                         .apply(ViewUtil.glideOptions().error(mDefaultIcon))
+                        .circleCrop() // channel avatars: keep them colorful, never tint
                         .listener(mErrorListener)
                         .into(iconView);
 
-                //ViewUtil.makeMonochrome(iconView);
+                ImageViewCompat.setImageTintList(iconView, null);
             } else {
                 Drawable icon = mResId > 0 ? ContextCompat.getDrawable(rootView.getContext(), mResId) : mDefaultIcon;
                 iconView.setImageDrawable(icon);
+
+                // Section icons are monochrome glyphs: white when idle, dark on the white focused pill
+                ColorStateList tint = mResId > 0 ?
+                        ContextCompat.getColorStateList(rootView.getContext(), R.color.tubio_icon_on_pill) : null;
+                ImageViewCompat.setImageTintList(iconView, tint);
             }
         }
 
         TextView label = rootView.findViewById(R.id.header_label);
         if (label != null) {
             label.setText(headerItem.getName());
+        }
+
+        View group = rootView.findViewById(R.id.header_group);
+        if (group != null) {
+            group.setVisibility(mGroupResolver != null && mGroupResolver.isGroupStart(item) ? View.VISIBLE : View.GONE);
         }
     }
 
@@ -90,12 +113,14 @@ public class IconHeaderItemPresenter extends RowHeaderPresenter {
         // NOP
     }
 
-    // TODO: This is a temporary fix. Remove me when leanback onCreateViewHolder no longer sets the
-    // mUnselectAlpha, and also assumes the xml inflation will return a RowHeaderView.
+    /**
+     * TUBIO: leanback dims unselected headers to 50% alpha. That would stack with the already
+     * translucent idle text color and wash out the white focus pill while it animates.
+     * The look is fully state driven (tubio_pill_selector + tubio_text_on_pill), so never touch alpha.
+     */
     @Override
     protected void onSelectLevelChanged(RowHeaderPresenter.ViewHolder holder) {
-        holder.view.setAlpha(mUnselectedAlpha + holder.getSelectLevel() *
-                (1.0f - mUnselectedAlpha));
+        holder.view.setAlpha(1f);
     }
 
     private final RequestListener<Drawable> mErrorListener = new RequestListener<Drawable>() {

@@ -34,6 +34,19 @@ public class BrowseSectionFragmentFactory extends BrowseSupportFragment.Fragment
         void onSectionSelected(Row row);
     }
 
+    /**
+     * TUBIO: notified right when the section (fragment) type changes. Used to show / hide the spotlight hero.
+     */
+    public interface OnSectionTypeListener {
+        void onSectionType(int sectionType);
+    }
+
+    private OnSectionTypeListener mSectionTypeListener;
+
+    public void setOnSectionTypeListener(OnSectionTypeListener listener) {
+        mSectionTypeListener = listener;
+    }
+
     public BrowseSectionFragmentFactory() {
         this(null);
     }
@@ -83,6 +96,10 @@ public class BrowseSectionFragmentFactory extends BrowseSupportFragment.Fragment
 
         if (fragment != null) {
             mCurrentFragment = fragment;
+
+            if (mSectionTypeListener != null) {
+                mSectionTypeListener.onSectionType(mFragmentType);
+            }
 
             runListeners(row);
 

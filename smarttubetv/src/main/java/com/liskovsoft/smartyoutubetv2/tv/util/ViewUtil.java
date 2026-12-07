@@ -281,4 +281,22 @@ public class ViewUtil {
         int paddingExtra = (int) (4 * textView.getResources().getDisplayMetrics().density);
         textView.setPadding(textView.getPaddingLeft(), paddingExtra, textView.getPaddingRight(), paddingExtra);
     }
+
+    /**
+     * TUBIO: clip the view to a rounded rectangle (API 21+, no-op below).
+     */
+    public static void setRoundedOutline(View view, float radiusPx) {
+        if (view != null && VERSION.SDK_INT >= 21) {
+            TubioCardOutline.rounded(view, radiusPx);
+        }
+    }
+
+    /**
+     * TUBIO: clip the view to a circle/oval (API 21+, no-op below).
+     */
+    public static void setCircleOutline(View view) {
+        if (view != null && VERSION.SDK_INT >= 21) {
+            TubioCardOutline.circle(view);
+        }
+    }
 }

@@ -1,0 +1,35 @@
+# Checks that pull requests and pushes to main still build. Produces a debug-signed APK
+# (app.tubio.debug) as an artifact. No secrets are used here.
+name: Build
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+
+      - name: Apply Tubio's library patches
+        run: |
+          git -C MediaServiceCore apply ../patches/MediaServiceCore.patch
+          git -C SharedModules apply ../patches/SharedModules.patch
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      - name: Build unified debug APK & run unit tests
+        run: ./gradlew --no-daemon :smarttubetv:assembleDebug :common:testDebugUnitTest :music:testDebugUnitTest
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tubio-debug
+          path: smarttubetv/build/outputs/apk/debug/*universal*.apk

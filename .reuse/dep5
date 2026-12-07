@@ -1,10 +1,18 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
-Upstream-Name: SmartTube
-Source: https://github.com/yuliskov/SmartTube
+Upstream-Name: Tubio
+Source: https://github.com/abdoatsss/tubio
+Comment: Tubio is a fork of SmartTube (https://github.com/yuliskov/SmartTube, MIT).
+ The combined work is distributed under AGPL-3.0-or-later. Code originating from SmartTube
+ remains under the MIT notice below (also in LICENSE-SMARTTUBE). Vendored third-party
+ directories keep their own licenses (see NOTICE).
 
 Files: *
 Copyright: 2020-present yuliskov
-License: MIT
+           2026 Tubio contributors
+License: AGPL-3.0-or-later AND MIT
+
+License: AGPL-3.0-or-later
+ See the LICENSE file.
 
 License: MIT
  Permission is hereby granted, free of charge, to any person obtaining a copy

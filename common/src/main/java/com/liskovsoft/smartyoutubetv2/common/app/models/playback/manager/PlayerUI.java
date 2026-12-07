@@ -2,6 +2,7 @@ package com.liskovsoft.smartyoutubetv2.common.app.models.playback.manager;
 
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup;
+import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.OptionItem;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.SeekBarSegment;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.ChatReceiver;
 
@@ -39,4 +40,11 @@ public interface PlayerUI {
     void setSeekBarSegments(List<SeekBarSegment> segments);
     void updateEndingTime();
     void setChatReceiver(ChatReceiver chatReceiver);
+    /**
+     * TUBIO: popover (small glass list) anchored above a player button.<br/>
+     * Selecting a row calls {@link OptionItem#onSelect(boolean)} and closes the popover.
+     * @param anchorButtonId action id of the player button to anchor to (e.g. R.id.lb_control_closed_captioning)
+     */
+    void showPopover(int anchorButtonId, String title, List<OptionItem> items);
+    boolean isPopoverShown();
 }

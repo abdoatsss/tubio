@@ -767,17 +767,15 @@ public class PlaybackTransportRowPresenter extends PlaybackRowPresenter {
             remainingTimeMs = applySpeedCorrection(remainingTimeMs);
 
             if (mEndingTime != null) {
-                if (mPlayerData.isRemainingTimeEnabled()) {
-                    formatTime(remainingTimeMs, mTempBuilder);
-                    mEndingTime.setText(String.format(mRemainingTimeFormat, mTempBuilder.toString()));
-                    mEndingTime.setVisibility(View.VISIBLE);
-                } else if (mPlayerData.isEndingTimeEnabled()) {
+                if (mPlayerData.isEndingTimeEnabled() && !mPlayerData.isRemainingTimeEnabled()) {
                     mEndingTime.setText(String.format(mEndingTimeFormat,
                             DateHelper.toShortTime(System.currentTimeMillis() + remainingTimeMs)));
-                    mEndingTime.setVisibility(View.VISIBLE);
                 } else {
-                    mEndingTime.setVisibility(View.GONE);
+                    // TUBIO: "-12:34" (always shown instead of "Remaining: 12:34")
+                    formatTime(remainingTimeMs, mTempBuilder);
+                    mEndingTime.setText(remainingTimeMs < 0 ? "" : "-" + mTempBuilder.toString());
                 }
+                mEndingTime.setVisibility(View.VISIBLE);
             }
         }
 
@@ -793,11 +791,8 @@ public class PlaybackTransportRowPresenter extends PlaybackRowPresenter {
         }
 
         void setDateVisibility(boolean isVisible) {
-            if (mPlayerData.isClockEnabled()) {
-                mDateTime.setVisibility(View.VISIBLE);
-            } else {
-                mDateTime.setVisibility(View.GONE);
-            }
+            // TUBIO: no date/clock text in the bar (the global clock covers it)
+            mDateTime.setVisibility(View.GONE);
         }
 
         void setSeekPreviewTitle(String title) {

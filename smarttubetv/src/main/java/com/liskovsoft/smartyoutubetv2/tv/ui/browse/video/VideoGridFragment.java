@@ -1,6 +1,7 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.browse.video;
 
 import android.os.Bundle;
+import android.view.View;
 import android.widget.Toast;
 import androidx.annotation.Nullable;
 import androidx.leanback.widget.OnItemViewSelectedListener;
@@ -23,11 +24,14 @@ import com.liskovsoft.smartyoutubetv2.tv.presenter.CustomVerticalGridPresenter;
 import com.liskovsoft.smartyoutubetv2.tv.presenter.ShortsCardPresenter;
 import com.liskovsoft.smartyoutubetv2.tv.presenter.VideoCardPresenter;
 import com.liskovsoft.smartyoutubetv2.tv.presenter.base.OnItemLongPressedListener;
+import com.liskovsoft.smartyoutubetv2.tv.ui.browse.SpotlightHost;
 import com.liskovsoft.smartyoutubetv2.tv.ui.browse.interfaces.VideoSection;
 import com.liskovsoft.smartyoutubetv2.tv.ui.common.LeanbackActivity;
 import com.liskovsoft.smartyoutubetv2.tv.ui.common.UriBackgroundManager;
 import com.liskovsoft.smartyoutubetv2.tv.ui.mod.fragments.GridFragment;
+import com.liskovsoft.smartyoutubetv2.tv.ui.widgets.browse.TubioSpotlightView;
 import com.liskovsoft.smartyoutubetv2.tv.util.ViewUtil;
+import androidx.leanback.widget.VerticalGridView;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -44,6 +48,17 @@ public class VideoGridFragment extends GridFragment implements VideoSection {
     private Video mSelectedItem;
     private float mVideoGridScale;
     private final Runnable mRestoreTask = this::restorePosition;
+    private int mColumns = 1;
+    private final SpotlightEveryRowHelper mEveryRowHelper = new SpotlightEveryRowHelper();
+    private boolean mSpotlightEveryRow;
+    private int mBaseAlignment = -1; // TUBIO: regular grid window alignment (hero off / lower rows)
+    private int mBaseAlignOffset;
+    private float mBaseAlignPercent;
+    private int mBaseItemOffset;
+    private float mBaseItemPercent;
+    private boolean mBaseItemWithPadding;
+    private boolean mHeroRowSelected = true;
+    private boolean mSpotlightOff; // TUBIO: first item has no usable artwork (e.g. channels) -> plain grid
 
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
@@ -57,6 +72,7 @@ public class VideoGridFragment extends GridFragment implements VideoSection {
         mCardPresenter = isShorts() ? new ShortsCardPresenter() : new VideoCardPresenter();
         mBackgroundManager = ((LeanbackActivity) getActivity()).getBackgroundManager();
         mVideoGridScale = MainUIData.instance(getActivity()).getVideoGridScale();
+        mSpotlightEveryRow = SpotlightEveryRowHelper.isEnabled(getActivity());
 
         setupAdapter();
         setupEventListeners();
@@ -69,6 +85,106 @@ public class VideoGridFragment extends GridFragment implements VideoSection {
 
     protected VideoGroupPresenter getMainPresenter() {
         return BrowsePresenter.instance(getContext());
+    }
+
+    /**
+     * TUBIO: the grid shows the spotlight hero when a host exists (browse screen, channel uploads).
+     * The grid starts in the lower half while the first grid row is focused so the art shows above it.
+     */
+    protected boolean isSpotlightEnabled() {
+        return !mSpotlightOff && GridFragmentHelper.findSpotlightHost(this) != null;
+    }
+
+    /**
+     * Subclasses may tweak the regular top padding of the grid.
+     */
+    protected int adjustBaseTopPadding(int paddingTop) {
+        return paddingTop;
+    }
+
+    @Override
+    public void onViewCreated(View view, Bundle savedInstanceState) {
+        super.onViewCreated(view, savedInstanceState);
+
+        VerticalGridView grid = getBrowseGrid();
+
+        if (grid != null) {
+            int paddingTop = adjustBaseTopPadding(grid.getPaddingTop());
+
+            if (paddingTop != grid.getPaddingTop()) {
+                grid.setPadding(grid.getPaddingLeft(), paddingTop, grid.getPaddingRight(), grid.getPaddingBottom());
+            }
+
+            mBaseAlignment = grid.getWindowAlignment();
+            mBaseAlignOffset = grid.getWindowAlignmentOffset();
+            mBaseAlignPercent = grid.getWindowAlignmentOffsetPercent();
+            mBaseItemOffset = grid.getItemAlignmentOffset();
+            mBaseItemPercent = grid.getItemAlignmentOffsetPercent();
+            mBaseItemWithPadding = grid.isItemAlignmentOffsetWithPadding();
+            mHeroRowSelected = true;
+            applyGridAlignment();
+        }
+    }
+
+    /**
+     * Hero row: the first grid row is aligned at the hero rows line (below the art).
+     * Other rows: the regular grid alignment.
+     */
+    private void applyGridAlignment() {
+        VerticalGridView grid = getBrowseGrid();
+
+        if (grid == null || mBaseAlignment < 0) {
+            return;
+        }
+
+        if (isSpotlightEnabled() && mHeroRowSelected) {
+            grid.setWindowAlignment(VerticalGridView.WINDOW_ALIGN_NO_EDGE);
+            grid.setWindowAlignmentOffsetPercent(VerticalGridView.WINDOW_ALIGN_OFFSET_PERCENT_DISABLED);
+            grid.setWindowAlignmentOffset(TubioSpotlightView.getRowsTopPx());
+            grid.setItemAlignmentOffset(0);
+            grid.setItemAlignmentOffsetPercent(0f);
+            grid.setItemAlignmentOffsetWithPadding(false);
+        } else {
+            grid.setWindowAlignment(mBaseAlignment);
+            grid.setWindowAlignmentOffsetPercent(mBaseAlignPercent);
+            grid.setWindowAlignmentOffset(mBaseAlignOffset);
+            grid.setItemAlignmentOffset(mBaseItemOffset);
+            grid.setItemAlignmentOffsetPercent(mBaseItemPercent);
+            grid.setItemAlignmentOffsetWithPadding(mBaseItemWithPadding);
+        }
+    }
+
+    private void onSpotlightSelection(Video video) {
+        if (!isSpotlightEnabled()) {
+            return;
+        }
+
+        if (video.isChannel() && getSelectedPosition() <= 0) {
+            // channels (e.g. blocked channels) have no artwork worth a hero
+            mSpotlightOff = true;
+            applyGridAlignment();
+            return;
+        }
+
+        int position = Math.max(getSelectedPosition(), 0);
+        // TUBIO: "Big title on every row": the focused grid row stays under the hero, rows above it fade out
+        boolean heroRow = mSpotlightEveryRow || position < mColumns;
+
+        if (mSpotlightEveryRow) {
+            mEveryRowHelper.attach(getBrowseGrid());
+            mEveryRowHelper.setFirstVisiblePosition(position - position % mColumns);
+        }
+
+        if (heroRow != mHeroRowSelected) {
+            mHeroRowSelected = heroRow;
+            applyGridAlignment(); // one layout pass per hero <-> lower rows change only
+        }
+
+        SpotlightHost host = GridFragmentHelper.findSpotlightHost(this);
+
+        if (host != null) {
+            host.onSpotlightVideo(video, heroRow);
+        }
     }
 
     private void setupEventListeners() {
@@ -90,9 +206,8 @@ public class VideoGridFragment extends GridFragment implements VideoSection {
 
     private void setupAdapter() {
         VerticalGridPresenter presenter = new CustomVerticalGridPresenter();
-        presenter.setNumberOfColumns(
-                GridFragmentHelper.getMaxColsNum(getContext(), isShorts() ? R.dimen.shorts_card_width : R.dimen.card_width, mVideoGridScale)
-        );
+        mColumns = Math.max(1, GridFragmentHelper.getMaxColsNum(getContext(), isShorts() ? R.dimen.shorts_card_width : R.dimen.card_width, mVideoGridScale));
+        presenter.setNumberOfColumns(mColumns);
         presenter.enableChildRoundedCorners(getMainUIData().isUiTweakEnabled(MainUIData.UI_TWEAK_ROUNDED_CORNERS));
         setGridPresenter(presenter);
 
@@ -282,6 +397,8 @@ public class VideoGridFragment extends GridFragment implements VideoSection {
                 mBackgroundManager.setBackgroundFrom((Video) item);
 
                 mMainPresenter.onVideoItemSelected((Video) item);
+
+                onSpotlightSelection((Video) item);
 
                 checkScrollEnd((Video) item);
             }

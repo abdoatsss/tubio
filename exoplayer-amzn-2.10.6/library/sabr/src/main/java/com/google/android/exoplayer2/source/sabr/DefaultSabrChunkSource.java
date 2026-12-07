@@ -141,6 +141,7 @@ public class DefaultSabrChunkSource implements SabrChunkSource {
 
     private TrackSelection trackSelection;
     private FormatSelector formatSelector;
+    private boolean pendingFormatSwitch; // TUBIO: the next media chunk asks for the new format from the buffer's end
     private SabrManifest manifest;
     private int periodIndex;
     private IOException fatalError;
@@ -335,9 +336,35 @@ public class DefaultSabrChunkSource implements SabrChunkSource {
         }
     }
 
+    /**
+     * TUBIO: adaptive video. The server streams the format the request asks for, so the request must follow the
+     * format the adaptive selection picked (e.g. start at 720p, step up to the chosen quality). VOD only: the live
+     * path keeps per-itag request state.
+     */
+    private boolean syncFormatSelector() {
+        if (sabrStream == null || trackType != C.TRACK_TYPE_VIDEO || trackSelection.length() < 2 || manifest.isLive()) {
+            return false;
+        }
+
+        Format selectedFormat = trackSelection.getSelectedFormat();
+        FormatId current = sabrStream.getFormatSelector().getSelectedFormatId();
+
+        if (current != null && selectedFormat.id != null && selectedFormat.id.equals(String.valueOf(current.getItag()))) {
+            return false;
+        }
+
+        Log.d(TAG, "Video format switch: " + (current != null ? current.getItag() : -1) + " -> " + selectedFormat.id
+                + " (" + selectedFormat.height + "p)");
+        formatSelector = createFormatSelector(trackType, trackSelection);
+        sabrStream.setFormatSelector(formatSelector);
+        return current != null;
+    }
+
     @Override
     public int getPreferredQueueSize(long playbackPositionUs, List<? extends MediaChunk> queue) {
-        if (fatalError != null || trackSelection.length() < 2) {
+        // TUBIO: never discard queued chunks. The buffered ranges are reported to the server, which won't resend
+        // a discarded segment (gap, stall). Quality switches apply to the next chunk instead.
+        if (fatalError != null || trackSelection.length() < 2 || sabrStream != null) {
             return queue.size();
         }
         int preferredQueueSize = trackSelection.evaluateQueueSize(playbackPositionUs, queue);
@@ -404,6 +431,10 @@ public class DefaultSabrChunkSource implements SabrChunkSource {
 
         trackSelection.updateSelectedTrack(
                 playbackPositionUs, bufferedDurationUs, timeToLiveEdgeUs, queue, chunkIterators);
+
+        if (syncFormatSelector()) {
+            pendingFormatSwitch = true; // the new format's init chunk may be loaded first
+        }
 
         RepresentationHolder representationHolder =
                 representationHolders[trackSelection.getSelectedIndex()];
@@ -501,7 +532,9 @@ public class DefaultSabrChunkSource implements SabrChunkSource {
         //    }
         //}
 
-        long seekTimeUs = queue.isEmpty() ? loadPositionUs : C.TIME_UNSET;
+        // TUBIO: a new video format has no segments yet: ask for it from where the buffer ends, as a seek would
+        long seekTimeUs = queue.isEmpty() || pendingFormatSwitch ? loadPositionUs : C.TIME_UNSET;
+        pendingFormatSwitch = false;
         if (queue.isEmpty()) {
             nextLiveLoadTimeMs = C.TIME_UNSET; // a seek asks for another time, at once
         }
@@ -1151,7 +1184,7 @@ public class DefaultSabrChunkSource implements SabrChunkSource {
 
         long sampleOffsetUs = -presentationTimeOffsetUs;
         Log.e(TAG, "Load media chunk: track=" + trackType + ", rn=" + manifest.getSabrRequestNumber()
-                + ", startTimeMs=" + startTimeMs + ", backoffTimeMs=" + sabrStream.getBackoffTimeMs());
+                + ", itag=" + trackFormat.id + ", startTimeMs=" + startTimeMs + ", backoffTimeMs=" + sabrStream.getBackoffTimeMs());
         return new ContainerMediaChunk(
                 chunkDataSource,
                 dataSpec,

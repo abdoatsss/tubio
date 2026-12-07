@@ -3,6 +3,9 @@ package com.liskovsoft.smartyoutubetv2.tv.ui.search.tags;
 import android.os.Bundle;
 import android.speech.SpeechRecognizer;
 import android.text.TextUtils;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -27,6 +30,7 @@ import com.liskovsoft.smartyoutubetv2.tv.presenter.VideoCardPresenter;
 import com.liskovsoft.smartyoutubetv2.tv.presenter.base.OnItemLongPressedListener;
 import com.liskovsoft.smartyoutubetv2.tv.ui.common.LeanbackActivity;
 import com.liskovsoft.smartyoutubetv2.tv.ui.search.tags.vineyard.SearchTagsFragmentBase;
+import com.liskovsoft.smartyoutubetv2.tv.ui.widgets.browse.TubioSpotlightView;
 import com.liskovsoft.smartyoutubetv2.tv.util.ViewUtil;
 
 import java.lang.ref.WeakReference;
@@ -44,6 +48,7 @@ public class SearchTagsFragment extends SearchTagsFragmentBase {
     private SearchData mSearchData;
     private boolean mIsFragmentCreated;
     private CrashRestorer mCrashRestorer;
+    private TubioSpotlightView mBackdrop; // TUBIO: dimmed art of the focused result, behind the rows
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -73,6 +78,19 @@ public class SearchTagsFragment extends SearchTagsFragmentBase {
         mCardPresenter.setOnItemViewLongPressedListener(listener);
         mShortsPresenter.setOnItemViewLongPressedListener(listener);
         setSearchTagsLongPressListener(listener);
+    }
+
+    @Override
+    public void onViewCreated(View view, Bundle savedInstanceState) {
+        super.onViewCreated(view, savedInstanceState);
+
+        // Dimmed backdrop only (never the hero text): keeps the keyboard and search bar readable
+        if (view instanceof FrameLayout && getContext() != null) {
+            mBackdrop = new TubioSpotlightView(getContext());
+            mBackdrop.setActive(true);
+            mBackdrop.setSidebarShowing(false);
+            ((ViewGroup) view).addView(mBackdrop, 0, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
     }
 
     @Override
@@ -247,6 +265,9 @@ public class SearchTagsFragment extends SearchTagsFragmentBase {
     protected void onItemViewSelected(Object item) {
         if (item instanceof Video) {
             mSearchPresenter.onVideoItemSelected((Video) item);
+            if (mBackdrop != null && !((Video) item).isChannel()) { // channel logos make poor backdrops
+                mBackdrop.setVideo((Video) item, false);
+            }
             checkScrollEnd((Video) item);
         }
     }

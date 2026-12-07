@@ -5,6 +5,7 @@ import android.content.pm.ActivityInfo;
 import android.os.Build.VERSION;
 import android.os.Bundle;
 import android.view.KeyEvent;
+import android.view.View;
 
 import androidx.fragment.app.Fragment;
 
@@ -19,6 +20,8 @@ import com.liskovsoft.smartyoutubetv2.common.prefs.MainUIData;
 import com.liskovsoft.smartyoutubetv2.tv.R;
 import com.liskovsoft.smartyoutubetv2.common.misc.MotherActivity;
 import com.liskovsoft.smartyoutubetv2.tv.ui.playback.PlaybackActivity;
+import com.liskovsoft.smartyoutubetv2.tv.ui.widgets.glass.ConvxMotion;
+import com.liskovsoft.smartyoutubetv2.tv.ui.widgets.glass.GlassWindow;
 
 public class AppDialogActivity extends MotherActivity {
     private static final String TAG = AppDialogActivity.class.getSimpleName();
@@ -34,6 +37,33 @@ public class AppDialogActivity extends MotherActivity {
 
         mGlobalKeyTranslator = new PlayerKeyTranslator(this);
         mGlobalKeyTranslator.apply();
+
+        playAppearAnimation();
+    }
+
+    /**
+     * TUBIO: quick fade + slight slide/scale when the glass panel appears (<= 220ms).
+     */
+    private void playAppearAnimation() {
+        View content = findViewById(android.R.id.content);
+        if (content == null) {
+            return;
+        }
+
+        float density = getResources().getDisplayMetrics().density;
+        content.setPivotX(content.getWidth() > 0 ? content.getWidth() : getResources().getDisplayMetrics().widthPixels);
+        content.setPivotY(getResources().getDisplayMetrics().heightPixels / 2f);
+        ConvxMotion.animatePanelEnter(content, 16 * density);
+    }
+
+    /**
+     * TUBIO: blur the content behind the dialog (API 31+ only, no-op elsewhere).
+     * Called by the fragment: skipped for transparent/overlay dialogs so the video stays crisp.
+     */
+    public void applyGlassBackdrop(boolean enable) {
+        if (enable) {
+            GlassWindow.applyBlurBehind(getWindow(), (int) (12 * getResources().getDisplayMetrics().density));
+        }
     }
 
     @Override

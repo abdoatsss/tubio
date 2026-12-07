@@ -2,6 +2,7 @@ package com.liskovsoft.smartyoutubetv2.common.app.presenters;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
+import com.liskovsoft.smartyoutubetv2.common.misc.FormatInfoPrefetcher;
 import android.text.TextUtils;
 import android.util.Pair;
 
@@ -35,6 +36,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.presenters.dialogs.menu.VideoMe
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.dialogs.menu.providers.channelgroup.ChannelGroupServiceWrapper;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.interfaces.SectionPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.interfaces.VideoGroupPresenter;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.service.TubioSections;
 import com.liskovsoft.smartyoutubetv2.common.app.views.BrowseView;
 import com.liskovsoft.smartyoutubetv2.common.misc.AppDataSourceManager;
 import com.liskovsoft.smartyoutubetv2.common.misc.BrowseProcessorManager;
@@ -43,6 +45,7 @@ import com.liskovsoft.smartyoutubetv2.common.misc.MediaServiceManager.AccountCha
 import com.liskovsoft.smartyoutubetv2.common.prefs.AccountsData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.BlockedChannelData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.MainUIData;
+import com.liskovsoft.smartyoutubetv2.common.utils.TubioMusicLauncher;
 import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
 
 import java.util.ArrayList;
@@ -77,6 +80,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
     private long mLastUpdateTimeMs = -1;
     private int mBootSectionIndex;
     private int mBootstrapSectionId = -1;
+    private int mTransientSectionId = -1; // TUBIO: section opened from the "More" tab (not persisted)
 
     private BrowsePresenter(Context context) {
         super(context);
@@ -191,7 +195,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         mSectionsMapping.put(MediaGroup.TYPE_TRENDING, new BrowseSection(MediaGroup.TYPE_TRENDING, getContext().getString(R.string.header_trending), BrowseSection.TYPE_ROW, R.drawable.icon_trending));
         mSectionsMapping.put(MediaGroup.TYPE_KIDS_HOME, new BrowseSection(MediaGroup.TYPE_KIDS_HOME, getContext().getString(R.string.header_kids_home), BrowseSection.TYPE_ROW, R.drawable.icon_kids_home));
         mSectionsMapping.put(MediaGroup.TYPE_SPORTS, new BrowseSection(MediaGroup.TYPE_SPORTS, getContext().getString(R.string.header_sports), BrowseSection.TYPE_ROW, R.drawable.icon_sports));
-        mSectionsMapping.put(MediaGroup.TYPE_LIVE, new BrowseSection(MediaGroup.TYPE_LIVE, getContext().getString(R.string.badge_live), BrowseSection.TYPE_ROW, R.drawable.icon_live));
+        mSectionsMapping.put(MediaGroup.TYPE_LIVE, new BrowseSection(MediaGroup.TYPE_LIVE, getContext().getString(R.string.tubio_header_live), BrowseSection.TYPE_ROW, R.drawable.icon_live));
         mSectionsMapping.put(MediaGroup.TYPE_MY_VIDEOS, new BrowseSection(MediaGroup.TYPE_MY_VIDEOS, getContext().getString(R.string.my_videos), BrowseSection.TYPE_GRID, R.drawable.icon_playlist));
         mSectionsMapping.put(MediaGroup.TYPE_GAMING, new BrowseSection(MediaGroup.TYPE_GAMING, getContext().getString(R.string.header_gaming), BrowseSection.TYPE_ROW, R.drawable.icon_gaming));
         if (!Helpers.equalsAny(country, "RU", "BY")) {
@@ -206,6 +210,9 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         mSectionsMapping.put(MediaGroup.TYPE_USER_PLAYLISTS, new BrowseSection(MediaGroup.TYPE_USER_PLAYLISTS, getContext().getString(R.string.header_playlists), BrowseSection.TYPE_ROW, R.drawable.icon_playlist, false));
         mSectionsMapping.put(MediaGroup.TYPE_NOTIFICATIONS, new BrowseSection(MediaGroup.TYPE_NOTIFICATIONS, getContext().getString(R.string.header_notifications), BrowseSection.TYPE_GRID, R.drawable.icon_notification, false));
         mSectionsMapping.put(MediaGroup.TYPE_PLAYBACK_QUEUE, new BrowseSection(MediaGroup.TYPE_PLAYBACK_QUEUE, getContext().getString(R.string.playback_queue_category_title), BrowseSection.TYPE_GRID, R.drawable.icon_queue, false));
+
+        // TUBIO: "More" tab (grid of tiles that open the sections hidden from the sidebar)
+        mSectionsMapping.put(TubioSections.MORE, new BrowseSection(TubioSections.MORE, getContext().getString(R.string.tubio_header_more), BrowseSection.TYPE_SETTINGS_GRID, R.drawable.tubio_browse_ic_more));
 
         if (getSidebarService().isSettingsSectionEnabled()) {
             mSectionsMapping.put(MediaGroup.TYPE_SETTINGS, new BrowseSection(MediaGroup.TYPE_SETTINGS, getContext().getString(R.string.header_settings), BrowseSection.TYPE_SETTINGS_GRID, R.drawable.icon_settings));
@@ -233,6 +240,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
 
     private void initPinnedSections() {
         mSections.clear();
+        mTransientSectionId = -1; // sections are rebuilt from the persisted state
 
         Collection<Video> pinnedItems = getSidebarService().getPinnedItems();
 
@@ -264,6 +272,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
 
     private void initSettingsGridMapping() {
         mSettingsGridMapping.put(MediaGroup.TYPE_SETTINGS, () -> mDataSourcePresenter.getSettingItems(getContext()));
+        mSettingsGridMapping.put(TubioSections.MORE, this::getMoreItems);
     }
 
     private void initLocalGridMapping() {
@@ -283,6 +292,90 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         }
 
         return videos;
+    }
+
+    /**
+     * TUBIO: tiles of the "More" tab. Every section that is not in the sidebar by default.
+     */
+    private List<SettingsItem> getMoreItems() {
+        int[] ids = new int[] {
+                MediaGroup.TYPE_SHORTS,
+                MediaGroup.TYPE_TRENDING,
+                MediaGroup.TYPE_KIDS_HOME,
+                MediaGroup.TYPE_SPORTS,
+                MediaGroup.TYPE_LIVE,
+                MediaGroup.TYPE_GAMING,
+                MediaGroup.TYPE_NEWS,
+                MediaGroup.TYPE_MUSIC,
+                MediaGroup.TYPE_CHANNEL_UPLOADS,
+                MediaGroup.TYPE_MY_VIDEOS,
+                MediaGroup.TYPE_NOTIFICATIONS,
+                MediaGroup.TYPE_PLAYBACK_QUEUE,
+                MediaGroup.TYPE_BLOCKED_CHANNELS
+        };
+
+        List<SettingsItem> items = new ArrayList<>();
+
+        for (int id : ids) {
+            BrowseSection section = mSectionsMapping.get(id);
+
+            if (section != null) { // e.g. News is absent in some countries
+                Runnable action = id == MediaGroup.TYPE_MUSIC
+                        ? () -> TubioMusicLauncher.launch(getContext())
+                        : () -> openMoreSection(id);
+                items.add(new SettingsItem(section.getTitle(), action, section.getResId()));
+            }
+        }
+
+        return items;
+    }
+
+    /**
+     * TUBIO: open a section chosen in the "More" tab.<br/>
+     * Sections already in the sidebar are simply selected. Others are added transiently right after "More"
+     * (not persisted; dropped on the next sidebar rebuild), so nothing is lost and the sidebar settings keep working.
+     */
+    private void openMoreSection(int sectionId) {
+        if (getView() == null) {
+            return;
+        }
+
+        int index = findSectionIndex(sectionId);
+
+        if (index == -1) {
+            BrowseSection section = mSectionsMapping.get(sectionId);
+            int moreIndex = findSectionIndex(TubioSections.MORE);
+
+            if (section == null || moreIndex == -1) {
+                return;
+            }
+
+            if (mTransientSectionId != -1 && mTransientSectionId != sectionId) {
+                BrowseSection old = findSectionById(mTransientSectionId);
+                Helpers.removeIf(mSections, item -> item.getId() == mTransientSectionId);
+                getView().removeSection(old);
+            }
+
+            mTransientSectionId = sectionId;
+            section.setEnabled(true);
+
+            int moreSectionsIndex = -1;
+            for (int i = 0; i < mSections.size(); i++) {
+                if (mSections.get(i).getId() == TubioSections.MORE) {
+                    moreSectionsIndex = i;
+                    break;
+                }
+            }
+
+            mSections.add(moreSectionsIndex != -1 ? moreSectionsIndex + 1 : mSections.size(), section);
+            getView().addSection(findSectionIndex(TubioSections.MORE) + 1, section);
+
+            index = findSectionIndex(sectionId);
+        }
+
+        if (index != -1) {
+            getView().selectSection(index, true);
+        }
     }
 
     public void updateSections() {
@@ -307,7 +400,7 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
 
         // Empty Home on first run fix. Switch to something non-empty.
         if (!getSignInService().isSigned() && VideoStateService.instance(getContext()).isEmpty()) {
-            bootSectionId = MediaGroup.TYPE_MUSIC;
+            bootSectionId = MediaGroup.TYPE_HOME;
         }
 
         int index = 0;
@@ -427,6 +520,8 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
         }
 
         mCurrentVideo = item;
+
+        FormatInfoPrefetcher.onVideoFocused(item); // TUBIO: warm up the stream info of the card the user rests on
     }
 
     @Override
@@ -501,6 +596,10 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
 
     @Override
     public void onSectionLongPressed(int sectionId) {
+        if (sectionId == TubioSections.MORE) {
+            return;
+        }
+
         SectionMenuPresenter.instance(getContext()).showMenu(findSectionById(sectionId));
     }
 
@@ -658,6 +757,9 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
                 break;
             case BrowseSection.TYPE_ROW:
                 Observable<List<MediaGroup>> groups = mRowMapping.get(section.getId());
+                if (section.getId() == MediaGroup.TYPE_HOME && !getSignInService().isSigned()) {
+                    groups = GuestHomeFallback.wrap(groups, mRowMapping); // TUBIO: Guest Home with content
+                }
                 updateVideoRows(section, groups, section.isAuthOnly());
                 break;
             case BrowseSection.TYPE_SETTINGS_GRID:
@@ -1069,6 +1171,10 @@ public class BrowsePresenter extends BasePresenter<BrowseView> implements Sectio
      */
     public boolean isMultiGridChannelUploadsSection() {
         return mCurrentSection != null && mCurrentSection.getType() == BrowseSection.TYPE_MULTI_GRID && mCurrentSection.getId() == MediaGroup.TYPE_CHANNEL_UPLOADS;
+    }
+
+    public boolean isMoreSection() {
+        return isSection(TubioSections.MORE);
     }
 
     public boolean isSettingsSection() {

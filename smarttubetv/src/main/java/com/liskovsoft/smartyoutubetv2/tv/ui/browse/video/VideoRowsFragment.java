@@ -21,6 +21,11 @@ public class VideoRowsFragment extends MultipleRowsFragment {
     }
 
     @Override
+    protected boolean isSpotlightEnabled() {
+        return true; // TUBIO: hero on top, rows in the lower half
+    }
+
+    @Override
     public void setExpand(boolean expand) {
         // force expand by default
         super.setExpand(true);

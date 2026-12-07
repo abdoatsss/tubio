@@ -71,3 +71,12 @@ tmp/
 fabric.properties
 *BAK.java
 hs_err_pid*.log
+
+# Tubio: local working material (not published)
+/design/
+/docs/
+.claude-flow/
+/.claude/
+keystore.properties
+*.jks
+*.keystore

@@ -42,6 +42,7 @@ public class SplashPresenter extends BasePresenter<SplashView> {
     @SuppressLint("StaticFieldLeak")
     private static SplashPresenter sInstance;
     private static boolean sRunOnce;
+    private static boolean sPickerHandled;
     private boolean mRunPerInstance;
     private final List<IntentProcessor> mIntentChain = new ArrayList<>();
     private String mBridgePackageName;
@@ -109,9 +110,10 @@ public class SplashPresenter extends BasePresenter<SplashView> {
         Utils.postDelayed(mCheckForUpdates, APP_INIT_DELAY_MS);
         Utils.updateRemoteControlService(getContext());
 
-        checkMasterPassword(() -> applyNewIntent(getView().getNewIntent()));
+        Intent launchIntent = getView().getNewIntent();
+        checkMasterPassword(() -> applyNewIntent(launchIntent));
 
-        showAccountSelectionIfNeeded(); // should be placed after Intent chain
+        showAccountSelectionIfNeeded(launchIntent); // should be placed after Intent chain
         checkAccountPassword();
     }
 
@@ -123,8 +125,38 @@ public class SplashPresenter extends BasePresenter<SplashView> {
         LocalDriveBackupWorker.schedule(getContext());
     }
 
-    private void showAccountSelectionIfNeeded() {
+    /**
+     * Show the "Who's watching?" picker on the cold start only and only for a plain launcher start
+     * (not for deep links, play, search, channel intents, voice commands etc).
+     */
+    private void showAccountSelectionIfNeeded(Intent intent) {
+        if (sPickerHandled) {
+            return;
+        }
+
+        sPickerHandled = true;
+
+        if (!isPlainLauncherStart(intent)) {
+            return;
+        }
+
         AccountSelectionPresenter.instance(getContext()).show();
+    }
+
+    private boolean isPlainLauncherStart(Intent intent) {
+        if (intent == null) {
+            return true;
+        }
+
+        String action = intent.getAction();
+
+        if (action != null && !Intent.ACTION_MAIN.equals(action)) {
+            return false;
+        }
+
+        return !IntentExtractor.hasData(intent) &&
+                IntentExtractor.extractSearchText(intent) == null &&
+                !IntentExtractor.isStartVoiceCommand(intent);
     }
 
     private void checkAccountPassword() {

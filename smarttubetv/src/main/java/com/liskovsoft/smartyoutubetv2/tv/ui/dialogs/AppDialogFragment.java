@@ -134,6 +134,11 @@ public class AppDialogFragment extends LeanbackSettingsFragment implements AppDi
         mIsOverlay = isOverlay;
         mId = id;
 
+        // TUBIO: blur behind regular dialogs (not over the player / notifications)
+        if (getActivity() instanceof AppDialogActivity) {
+            ((AppDialogActivity) getActivity()).applyGlassBackdrop(!mIsTransparent && !mIsOverlay);
+        }
+
         if (isExpandable && categories != null && categories.size() == 1) {
             OptionCategory category = categories.get(0);
             if (category.options != null) {

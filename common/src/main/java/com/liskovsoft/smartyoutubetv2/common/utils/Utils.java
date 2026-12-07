@@ -110,6 +110,8 @@ import okhttp3.Response;
 
 public class Utils {
     public static final String[] KNOWN_PACKAGES = {
+            "app.tubio",
+            "app.tubio.debug",
             "com.liskovsoft.smarttubetv.beta",
             "com.teamsmart.videomanager.tv",
             "org.smarttube.beta",
@@ -1159,7 +1161,7 @@ public class Utils {
     public static boolean skipCronet() {
         // Android 6 and below may crash running Cronet???
         //return VERSION.SDK_INT <= 23 || Helpers.equals(BuildConfig.FLAVOR, "strtarmenia");
-        return Helpers.equals(BuildConfig.FLAVOR, "strtarmenia");
+        return false; // Tubio: single build; the "strtarmenia" flavor this used to check never existed here
     }
 
     private static boolean preferOkHttp() {

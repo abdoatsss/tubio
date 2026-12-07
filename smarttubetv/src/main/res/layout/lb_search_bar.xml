@@ -59,7 +59,9 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_gravity="center_vertical|start"
-                    android:layout_marginStart="@dimen/lb_search_bar_edit_text_margin_start"
+                    android:layout_marginStart="0dp"
+                    android:paddingStart="@dimen/tubio_space_xl"
+                    android:paddingEnd="@dimen/tubio_space_xl"
                     android:layout_centerVertical="true"
                     android:cursorVisible="true"
                     android:layout_toEndOf="@+id/lb_search_bar_badge"
@@ -90,9 +92,9 @@
         android:focusable="true"
         android:focusableInTouchMode="false"
         app:searchOrbIcon="@drawable/search_bar_settings_orb"
-        app:searchOrbColor="@color/orb_color"
-        app:searchOrbBrightColor="@color/orb_bright_color"
-        app:searchOrbIconColor="@color/orb_icon_color" />
+        app:searchOrbColor="@color/tubio_search_orb"
+        app:searchOrbBrightColor="@color/tubio_search_orb_bright"
+        app:searchOrbIconColor="@color/tubio_search_orb_icon" />
 
     <!-- Start search button -->
     <androidx.leanback.widget.SearchOrbView
@@ -104,7 +106,7 @@
         android:layout_alignParentEnd="true"
         android:focusable="true"
         android:focusableInTouchMode="false"
-        app:searchOrbColor="@color/orb_color"
-        app:searchOrbBrightColor="@color/orb_bright_color"
-        app:searchOrbIconColor="@color/orb_icon_color" />
+        app:searchOrbColor="@color/tubio_search_orb"
+        app:searchOrbBrightColor="@color/tubio_search_orb_bright"
+        app:searchOrbIconColor="@color/tubio_search_orb_icon" />
 </merge>

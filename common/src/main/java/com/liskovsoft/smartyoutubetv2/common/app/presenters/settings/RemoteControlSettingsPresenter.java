@@ -12,6 +12,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.UiOptionItem
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.AddDevicePresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.AppDialogPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.base.BasePresenter;
+import com.liskovsoft.smartyoutubetv2.common.misc.DialServer;
 import com.liskovsoft.smartyoutubetv2.common.misc.MotherActivity;
 import com.liskovsoft.smartyoutubetv2.common.prefs.RemoteControlData;
 import com.liskovsoft.sharedutils.rx.RxHelper;
@@ -56,6 +57,7 @@ public class RemoteControlSettingsPresenter extends BasePresenter<Void> {
     private void createAndShowDialog() {
         AppDialogPresenter settingsPresenter = AppDialogPresenter.instance(getContext());
 
+        appendVpnHint(settingsPresenter);
         appendDeviceLinkSwitch(settingsPresenter);
         appendDialSwitch(settingsPresenter);
         appendAddDeviceButton(settingsPresenter);
@@ -63,6 +65,20 @@ public class RemoteControlSettingsPresenter extends BasePresenter<Void> {
         appendMiscCategory(settingsPresenter);
 
         settingsPresenter.showDialog(getContext().getString(R.string.settings_remote_control), this::unhold);
+    }
+
+    /**
+     * TUBIO: the most common reason the TV is missing from the phone's cast menu: a VPN on the box blocks LAN traffic to apps.
+     */
+    private void appendVpnHint(AppDialogPresenter settingsPresenter) {
+        if (!DialServer.isVpnActive(getContext())) {
+            return;
+        }
+
+        settingsPresenter.appendSingleButton(UiOptionItem.from(
+                getContext().getString(R.string.tubio_remote_vpn_title),
+                getContext().getString(R.string.tubio_remote_vpn_hint),
+                option -> MessageHelpers.showLongMessage(getContext(), getContext().getString(R.string.tubio_remote_vpn_hint))));
     }
 
     private void appendDeviceLinkSwitch(AppDialogPresenter settingsPresenter) {

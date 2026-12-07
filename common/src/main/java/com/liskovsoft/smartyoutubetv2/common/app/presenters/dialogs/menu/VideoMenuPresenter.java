@@ -182,6 +182,7 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
         }
 
         appendReturnToBackgroundVideoButton();
+        appendListenInTubioMusicButton();
 
         for (Long menuItem : MainUIData.instance(getContext()).getMenuItemsOrdered()) {
             MenuAction menuAction = mMenuMapping.get(menuItem);
@@ -203,6 +204,7 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
         }
 
         appendReturnToBackgroundVideoButton();
+        appendListenInTubioMusicButton();
 
         for (Long menuItem : MainUIData.instance(getContext()).getMenuItemsOrdered()) {
             MenuAction menuAction = mMenuMapping.get(menuItem);
@@ -215,6 +217,28 @@ public class VideoMenuPresenter extends BaseMenuPresenter {
             String title = mVideo != null ? mVideo.getTitle() : null;
             mDialogPresenter.showDialog(title);
         }
+    }
+
+    private void appendListenInTubioMusicButton() {
+        if (mVideo == null || !mVideo.hasVideo() || mVideo.isPlaylistAsChannel()) {
+            return;
+        }
+        if (!com.liskovsoft.smartyoutubetv2.common.utils.TubioMusicLauncher.isInstalled(getContext())) {
+            return;
+        }
+
+        mDialogPresenter.appendSingleButton(
+                UiOptionItem.from(
+                        getContext().getString(R.string.tubio_music_listen_in),
+                        optionItem -> {
+                            mDialogPresenter.closeDialog();
+                            com.liskovsoft.smartyoutubetv2.common.utils.TubioMusicLauncher.launch(
+                                    getContext(),
+                                    mVideo.videoId,
+                                    mVideo.playlistId
+                            );
+                        }
+                ));
     }
 
     private void appendAddToWatchLaterButton() {

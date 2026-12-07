@@ -43,6 +43,7 @@ import com.google.android.exoplayer2.SimpleExoPlayer;
 import com.google.android.exoplayer2.ext.leanback.LeanbackPlayerAdapter;
 import com.google.android.exoplayer2.ext.mediasession.MediaSessionConnector;
 import com.google.android.exoplayer2.trackselection.AdaptiveTrackSelection;
+import com.liskovsoft.smartyoutubetv2.common.exoplayer.ExoMediaSourceFactory;
 import com.google.android.exoplayer2.trackselection.DefaultTrackSelector;
 import com.google.android.exoplayer2.util.Util;
 import com.liskovsoft.mediaserviceinterfaces.data.MediaItemFormatInfo;
@@ -52,6 +53,7 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.data.Video;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.VideoGroup;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.manager.PlayerUI;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.ChatReceiver;
+import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.OptionItem;
 import com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.SeekBarSegment;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.views.PlaybackView;
@@ -83,6 +85,7 @@ import com.liskovsoft.smartyoutubetv2.tv.ui.playback.other.BackboneQueueNavigato
 import com.liskovsoft.smartyoutubetv2.tv.ui.playback.other.VideoPlayerGlue;
 import com.liskovsoft.smartyoutubetv2.tv.ui.playback.other.VideoPlayerGlue.OnActionClickedListener;
 import com.liskovsoft.smartyoutubetv2.tv.ui.playback.previewtimebar.StoryboardSeekDataProvider;
+import com.liskovsoft.smartyoutubetv2.tv.ui.playback.tubio.TubioPopover;
 import com.liskovsoft.smartyoutubetv2.tv.ui.widgets.chat.LiveChatView;
 import com.liskovsoft.smartyoutubetv2.tv.ui.widgets.time.DateTimeView;
 import com.liskovsoft.smartyoutubetv2.tv.ui.widgets.time.EndingTimeView;
@@ -124,6 +127,7 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
     private YouTubeOverlay mYouTubeOverlay;
     private Boolean mIsControlsShownPreviously;
     private Video mPendingFocus;
+    private TubioPopover mPopover;
     private String mSelectedVideoId;
 
     @Override
@@ -171,6 +175,25 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         // We should use internal progress manager because it's used in many places like Exo engine etc.
         // ProgressBar.setRootView already called at this moment.
         ProgressBarManager.setup(getProgressBarManager(), (ViewGroup) root);
+
+        // TUBIO: subtitles/audio/speed popover (part of lb_playback_fragment.xml)
+        mPopover = root.findViewById(R.id.tubio_popover_root);
+        if (mPopover != null) {
+            mPopover.setListener(new TubioPopover.Listener() {
+                @Override
+                public void onPopoverShown() {
+                    // NOP: PlayerUIController checks isPopoverShown() before hiding the controls
+                }
+
+                @Override
+                public void onPopoverDismissed() {
+                    // Restart the controls auto hide timer
+                    if (mPlaybackPresenter != null) {
+                        mPlaybackPresenter.onKeyDown(-1);
+                    }
+                }
+            });
+        }
 
         return root;
     }
@@ -241,6 +264,10 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
     @Override
     public void onPause() {
         super.onPause();
+
+        if (mPopover != null) {
+            mPopover.dismissNow();
+        }
 
         // NOTE: don't move this into another place! Multiple components rely on it.
         mPlaybackPresenter.onViewPaused();
@@ -479,7 +506,9 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
 
     private void createPlayer() {
         // Use default or pass your bandwidthMeter here: bandwidthMeter = new DefaultBandwidthMeter.Builder(getContext()).build()
-        DefaultTrackSelector trackSelector = new RestoreTrackSelector(new AdaptiveTrackSelection.Factory());
+        DefaultTrackSelector trackSelector = new RestoreTrackSelector(new AdaptiveTrackSelection.Factory(
+                ExoMediaSourceFactory.getBandwidthMeter(getContext()), // TUBIO: fed by the data sources, starts low and steps up
+                8_000, 8_000, 25_000, 0.7f));
         mExoPlayerController.setTrackSelector(trackSelector);
 
         DefaultRenderersFactory renderersFactory = new CustomOverridesRenderersFactory(getContext());
@@ -856,26 +885,46 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         mBackgroundManager.showBackgroundColor(colorResId);
     }
 
+    /**
+     * TUBIO: streaming style subtitle line "Channel \u00B7 4d ago". View counts, likes and subscriber counts are dropped.
+     */
     private CharSequence createSubtitle(Video video) {
-        CharSequence result = video.getSecondTitleFull();
+        CharSequence result = tidySubtitle(video.getSecondTitleFull());
 
         if (getContext() != null && video.isLive) {
-            result = TextUtils.concat( result, " ", Video.TERTIARY_TEXT_DELIM, " ", Utils.color(getContext().getString(R.string.badge_live), ContextCompat.getColor(getContext(), R.color.red)));
-        }
-
-        if (getContext() != null && video.likeCount != null) {
-            result = TextUtils.concat(result, " ", Video.TERTIARY_TEXT_DELIM, " ", video.likeCount, Helpers.NON_BREAKING_SPACE, Helpers.THUMB_UP); // color of thumb cannot be changed
-        }
-
-        if (getContext() != null && video.dislikeCount != null) {
-            result = TextUtils.concat(result, " ", Video.TERTIARY_TEXT_DELIM, " ", video.dislikeCount, Helpers.NON_BREAKING_SPACE, Helpers.THUMB_DOWN); // color of thumb cannot be changed
-        }
-
-        if (getContext() != null && video.subscriberCount != null) {
-            result = TextUtils.concat(result, " ", Video.TERTIARY_TEXT_DELIM, " ", video.subscriberCount.replace(" ", Helpers.NON_BREAKING_SPACE));
+            result = TextUtils.concat(result, " \u00B7 ", getContext().getString(R.string.badge_live));
         }
 
         return result;
+    }
+
+    private static CharSequence tidySubtitle(CharSequence raw) {
+        if (raw == null) {
+            return null;
+        }
+
+        // strip bidi control chars added by BidiFormatter
+        String text = raw.toString().replaceAll("[\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069]", "");
+        String[] parts = text.split("\\s*[\\u2022\\u00B7]\\s*|[\\u00A0\\u2002-\\u200A\\u202F]{2,}| {3,}");
+        StringBuilder result = new StringBuilder();
+
+        for (String part : parts) {
+            String item = part.replace('\u00A0', ' ').trim();
+
+            // "95K", "1.2M", "1,234 views": view counts are noise here
+            if (item.isEmpty() || item.matches("(?iu)^[\\d.,]+\\s?(k|m|b|mio\\.?|mrd\\.?|tsd\\.?)?\\s*(views?|aufrufe|vues|visualizaciones|visualiza\\S*|watching)?$")
+                    && !item.matches("^[\\d.,]+$")) {
+                continue;
+            }
+
+            if (result.length() > 0) {
+                result.append(" \u00B7 ");
+            }
+
+            result.append(item);
+        }
+
+        return result.length() > 0 ? result.toString() : raw;
     }
 
     private CharSequence createNextTitle(Video video) {
@@ -920,6 +969,13 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
 
     @Override
     public void setSeekBarSegments(List<SeekBarSegment> segments) {
+        if (segments != null) {
+            // TUBIO: keep SponsorBlock segments subtle so the thin progress bar stays readable beneath them
+            for (SeekBarSegment segment : segments) {
+                segment.color = (segment.color & 0x00FFFFFF) | 0xB3000000;
+            }
+        }
+
         if (mPlayerGlue != null) {
             mPlayerGlue.setSeekBarSegments(segments);
         }
@@ -1246,6 +1302,11 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
 
     @Override
     public void hideControlsOverlay(boolean runAnimation) {
+        // TUBIO: the popover belongs to the controls
+        if (mPopover != null && mPopover.isOpen()) {
+            mPopover.dismissNow();
+        }
+
         super.hideControlsOverlay(mIsUIAnimationsEnabled);
 
         // Do throttle. Called so many times. Rely on boxing because initial state is unknown.
@@ -1352,6 +1413,51 @@ public class PlaybackFragment extends SeekModePlaybackFragment implements Playba
         if (mDebugInfoManager != null) {
             mDebugInfoManager.show(show);
         }
+    }
+
+    @Override
+    public void showPopover(int anchorButtonId, String title, List<OptionItem> items) {
+        if (mPopover == null || getView() == null || items == null || items.isEmpty()) {
+            return;
+        }
+
+        View anchor = findButtonView(anchorButtonId);
+
+        if (anchor == null) {
+            // Not in the bar (hidden button, remapped key...): grow from whatever is focused
+            anchor = getView().findFocus();
+        }
+
+        mPopover.show(anchor, title, items);
+    }
+
+    @Override
+    public boolean isPopoverShown() {
+        return mPopover != null && mPopover.isOpen();
+    }
+
+    /**
+     * Leanback builds the control bar children in adapter order: child index == position of the action in the secondary row.
+     */
+    private View findButtonView(int buttonId) {
+        if (mPlayerGlue == null || getView() == null) {
+            return null;
+        }
+
+        int position = mPlayerGlue.getSecondaryActionPosition(buttonId);
+        View dock = getView().findViewById(R.id.secondary_controls_dock);
+
+        if (position == -1 || !(dock instanceof ViewGroup) || ((ViewGroup) dock).getChildCount() == 0) {
+            return null;
+        }
+
+        View bar = ((ViewGroup) dock).getChildAt(0);
+
+        if (bar instanceof ViewGroup && position < ((ViewGroup) bar).getChildCount()) {
+            return ((ViewGroup) bar).getChildAt(position);
+        }
+
+        return null;
     }
 
     @Override

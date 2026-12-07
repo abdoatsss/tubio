@@ -12,6 +12,8 @@ android {
     }
 
     defaultConfig {
+        // Tubio: single build. Flavored submodule libraries resolve to their "stfdroid" variant.
+        missingDimensionStrategy 'default', 'stfdroid'
         minSdkVersion project.ext.minSdkVersion
         targetSdkVersion project.ext.targetSdkVersion
         versionCode 2
@@ -30,15 +32,6 @@ android {
         disable 'MissingTranslation'
     }
 
-    // gradle 4.6 migration: disable dimensions mechanism
-    // more: https://proandroiddev.com/advanced-android-flavors-part-4-a-new-version-fc2ad80c01bb
-    flavorDimensions "default"
-
-    productFlavors {
-        stbeta {}
-        ststable {}
-        stfdroid {}
-    }
 }
 
 dependencies {

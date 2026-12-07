@@ -278,5 +278,7 @@ public class AppPreferenceManager {
         pref.setTitle(category.title);
         pref.setDialogTitle(category.title);
         pref.setKey(category.toString());
+        // TUBIO: submenu rows get a subtle chevron at the end
+        pref.setWidgetLayoutResource(R.layout.tubio_dialog_chevron_widget);
     }
 }

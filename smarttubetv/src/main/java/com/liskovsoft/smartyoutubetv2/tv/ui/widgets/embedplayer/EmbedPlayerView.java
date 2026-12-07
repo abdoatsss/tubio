@@ -8,6 +8,7 @@ import androidx.annotation.Nullable;
 import com.google.android.exoplayer2.DefaultRenderersFactory;
 import com.google.android.exoplayer2.SimpleExoPlayer;
 import com.google.android.exoplayer2.trackselection.AdaptiveTrackSelection;
+import com.liskovsoft.smartyoutubetv2.common.exoplayer.ExoMediaSourceFactory;
 import com.google.android.exoplayer2.trackselection.DefaultTrackSelector;
 import com.google.android.exoplayer2.ui.AspectRatioFrameLayout;
 import com.google.android.exoplayer2.ui.PlayerView;
@@ -209,6 +210,16 @@ public class EmbedPlayerView extends PlayerView implements PlaybackView {
     @Override
     public void setChatReceiver(ChatReceiver chatReceiver) {
 
+    }
+
+    @Override
+    public void showPopover(int anchorButtonId, String title, List<com.liskovsoft.smartyoutubetv2.common.app.models.playback.ui.OptionItem> items) {
+        // NOP: embed player has no controls
+    }
+
+    @Override
+    public boolean isPopoverShown() {
+        return false;
     }
 
     @Override
@@ -551,7 +562,9 @@ public class EmbedPlayerView extends PlayerView implements PlaybackView {
         }
 
         // Use default or pass your bandwidthMeter here: bandwidthMeter = new DefaultBandwidthMeter.Builder(getContext()).build()
-        DefaultTrackSelector trackSelector = new RestoreTrackSelector(new AdaptiveTrackSelection.Factory());
+        DefaultTrackSelector trackSelector = new RestoreTrackSelector(new AdaptiveTrackSelection.Factory(
+                ExoMediaSourceFactory.getBandwidthMeter(getContext()), // TUBIO: fed by the data sources, starts low and steps up
+                8_000, 8_000, 25_000, 0.7f));
         mExoPlayerController.setTrackSelector(trackSelector);
 
         DefaultRenderersFactory renderersFactory = new CustomOverridesRenderersFactory(getContext());

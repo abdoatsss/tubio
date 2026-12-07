@@ -1,6 +1,9 @@
 package com.liskovsoft.smartyoutubetv2.common.misc;
 
 import android.content.Context;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 
@@ -18,8 +21,12 @@ import java.net.DatagramSocket;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.InterfaceAddress;
 import java.net.MulticastSocket;
 import java.net.NetworkInterface;
+import java.util.List;
+import java.util.ArrayList;
+import java.net.SocketTimeoutException;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketException;
@@ -48,6 +55,9 @@ public class DialServer {
     private static final String APP_NAME = "YouTube";
     private static final int HTTP_PORT = 8090;
     private static final int MAX_BODY_SIZE = 16 * 1024;
+    private static final long RESTART_DELAY_MS = 5_000;
+    private static final int SSDP_REJOIN_MS = 3 * 60_000;
+    private static final long NOTIFY_INTERVAL_MS = 2 * 60_000;
     private static DialServer sInstance;
 
     private final Context mContext;
@@ -60,6 +70,7 @@ public class DialServer {
     private ServerSocket mHttpSocket;
     private volatile boolean mRunning;
     private volatile boolean mAppRunning;
+    private long mLastNotifyMs;
 
     public interface Factory {
         DialServer create();
@@ -118,18 +129,66 @@ public class DialServer {
 
     // SSDP
 
+    /**
+     * TUBIO: the socket is reopened after any error and every few minutes, so discovery survives a network that wasn't
+     * up at boot, Wi-Fi reconnects and DHCP changes (before, the thread ended and the TV vanished from the cast menu).
+     */
     private void runSsdp() {
+        while (mRunning) {
+            if (!runSsdpOnce()) {
+                sleepWhileRunning(RESTART_DELAY_MS); // only after an error; a planned reopen is immediate
+            }
+        }
+    }
+
+    private void runHttp() {
+        while (mRunning) {
+            runHttpOnce();
+            sleepWhileRunning(RESTART_DELAY_MS);
+        }
+    }
+
+    private void sleepWhileRunning(long delayMs) {
+        if (!mRunning) {
+            return;
+        }
+        try {
+            Thread.sleep(delayMs);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            mRunning = false;
+        }
+    }
+
+    /**
+     * @return false after an error
+     */
+    private boolean runSsdpOnce() {
+        boolean ok = true;
         try {
             mSsdpSocket = new MulticastSocket(null);
             mSsdpSocket.setReuseAddress(true);
             mSsdpSocket.bind(new InetSocketAddress(SSDP_PORT));
-            mSsdpSocket.joinGroup(InetAddress.getByName(SSDP_ADDRESS));
+            joinSsdpGroup(mSsdpSocket);
+            mSsdpSocket.setSoTimeout((int) NOTIFY_INTERVAL_MS);
             Log.d(TAG, "SSDP listening");
+            long openedMs = System.currentTimeMillis();
+            sendNotify(); // announce ourselves right away (senders that cache SSDP see us without searching)
 
             byte[] buffer = new byte[2048];
             while (mRunning) {
+                if (System.currentTimeMillis() - openedMs > SSDP_REJOIN_MS) {
+                    break; // reopen: picks up a changed network
+                }
+                if (System.currentTimeMillis() - mLastNotifyMs > NOTIFY_INTERVAL_MS) {
+                    sendNotify();
+                }
                 DatagramPacket packet = new DatagramPacket(buffer, buffer.length);
-                mSsdpSocket.receive(packet);
+                try {
+                    mSsdpSocket.receive(packet);
+                } catch (SocketTimeoutException e) {
+                    continue; // quiet network: send the next NOTIFY
+                }
                 String request = new String(packet.getData(), 0, packet.getLength(), "UTF-8");
                 if (!request.startsWith("M-SEARCH")) {
                     continue;
@@ -141,16 +200,39 @@ public class DialServer {
                 answerSearch(packet.getAddress(), packet.getPort());
             }
         } catch (IOException e) {
+            ok = false;
             if (mRunning) {
                 Log.e(TAG, "SSDP error: %s", e.getMessage());
             }
         } finally {
             closeQuietly(mSsdpSocket);
         }
+        return ok;
+    }
+
+    /**
+     * Join on every local Wi-Fi/Ethernet interface: the default interface may be the wrong one on boxes with both.
+     */
+    private static void joinSsdpGroup(MulticastSocket socket) throws IOException {
+        InetSocketAddress group = new InetSocketAddress(InetAddress.getByName(SSDP_ADDRESS), SSDP_PORT);
+        boolean joined = false;
+
+        for (NetworkInterface networkInterface : getLanInterfaces()) {
+            try {
+                socket.joinGroup(group, networkInterface);
+                joined = true;
+            } catch (IOException e) {
+                Log.e(TAG, "Can't join SSDP group on %s: %s", networkInterface.getName(), e.getMessage());
+            }
+        }
+
+        if (!joined) {
+            socket.joinGroup(group.getAddress());
+        }
     }
 
     private void answerSearch(InetAddress address, int port) throws UnsupportedEncodingException {
-        String ip = getLocalIp();
+        String ip = getLocalIp(address);
         if (ip == null) {
             return;
         }
@@ -164,16 +246,115 @@ public class DialServer {
                 "BOOTID.UPNP.ORG: 1\r\n" +
                 "\r\n";
         byte[] data = response.getBytes("UTF-8");
+        sendOnLan(data, address, port);
+    }
+
+    /**
+     * TUBIO: ssdp:alive announcement, so the box is already known when the sender opens its cast menu.
+     */
+    private void sendNotify() {
+        mLastNotifyMs = System.currentTimeMillis();
+        String ip = getLocalIp(null);
+        if (ip == null) {
+            return;
+        }
+        String notify = "NOTIFY * HTTP/1.1\r\n" +
+                "HOST: " + SSDP_ADDRESS + ":" + SSDP_PORT + "\r\n" +
+                "CACHE-CONTROL: max-age=1800\r\n" +
+                "LOCATION: http://" + ip + ":" + HTTP_PORT + "/dd.xml\r\n" +
+                "NT: " + DIAL_ST + "\r\n" +
+                "NTS: ssdp:alive\r\n" +
+                "SERVER: Linux/" + Build.VERSION.RELEASE + " UPnP/1.0 SmartTube/1.0\r\n" +
+                "USN: uuid:" + mUdn + "::" + DIAL_ST + "\r\n" +
+                "BOOTID.UPNP.ORG: 1\r\n" +
+                "\r\n";
+        try {
+            byte[] data = notify.getBytes("UTF-8");
+            sendOnLan(data, InetAddress.getByName(SSDP_ADDRESS), SSDP_PORT);
+        } catch (IOException e) {
+            Log.d(TAG, "SSDP notify failed: %s", e.getMessage());
+        }
+    }
+
+    /**
+     * TUBIO: a VPN on the box (very common on TV boxes) captures every new socket, LAN traffic included, so the SSDP reply
+     * went into the tunnel and the phone never saw the TV. Replies are sent on the Wi-Fi/Ethernet network explicitly.
+     */
+    private void sendOnLan(byte[] data, InetAddress address, int port) {
         try (DatagramSocket socket = new DatagramSocket()) {
+            bindToLanNetwork(socket);
             socket.send(new DatagramPacket(data, data.length, address, port));
         } catch (IOException e) {
-            Log.e(TAG, "SSDP reply failed: %s", e.getMessage());
+            Log.e(TAG, "SSDP send failed: %s", e.getMessage());
+        }
+    }
+
+    private void bindToLanNetwork(DatagramSocket socket) {
+        if (Build.VERSION.SDK_INT < 22) {
+            return; // Network.bindSocket(DatagramSocket) is API 22+
+        }
+        Network network = findLanNetwork();
+        if (network == null) {
+            return;
+        }
+        try {
+            network.bindSocket(socket);
+        } catch (IOException | RuntimeException e) {
+            Log.d(TAG, "Can't bind to the LAN network: %s", e.getMessage());
+        }
+    }
+
+    /**
+     * TUBIO: a full-tunnel VPN on the box (no "allow LAN" / app not excluded) makes Android 12+ drop every LAN packet sent
+     * to the app, so phones can't find the TV in their cast menu. Settings show a hint when this is true.
+     */
+    public static boolean isVpnActive(Context context) {
+        ConnectivityManager manager = (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
+        if (manager == null) {
+            return false;
+        }
+        try {
+            for (Network network : manager.getAllNetworks()) {
+                NetworkCapabilities caps = manager.getNetworkCapabilities(network);
+                if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+                    return true;
+                }
+            }
+        } catch (RuntimeException e) {
+            Log.d(TAG, "Can't list networks: %s", e.getMessage());
+        }
+        return false;
+    }
+
+    private Network findLanNetwork() {
+        ConnectivityManager manager = (ConnectivityManager) mContext.getSystemService(Context.CONNECTIVITY_SERVICE);
+        if (manager == null) {
+            return null;
+        }
+        try {
+            Network fallback = null;
+            for (Network network : manager.getAllNetworks()) {
+                NetworkCapabilities caps = manager.getNetworkCapabilities(network);
+                if (caps == null || caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+                    continue;
+                }
+                if (caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) {
+                    return network;
+                }
+                if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+                    fallback = network;
+                }
+            }
+            return fallback;
+        } catch (RuntimeException e) {
+            Log.d(TAG, "Can't list networks: %s", e.getMessage());
+            return null;
         }
     }
 
     // HTTP
 
-    private void runHttp() {
+    private void runHttpOnce() {
         try {
             mHttpSocket = new ServerSocket();
             mHttpSocket.setReuseAddress(true);
@@ -188,6 +369,13 @@ public class DialServer {
         } catch (IOException e) {
             if (mRunning) {
                 Log.e(TAG, "HTTP error: %s", e.getMessage());
+            }
+        } finally {
+            if (mHttpSocket != null) {
+                try {
+                    mHttpSocket.close();
+                } catch (IOException ignored) {
+                }
             }
         }
     }
@@ -233,7 +421,8 @@ public class DialServer {
             }
 
             OutputStream out = socket.getOutputStream();
-            String ip = getLocalIp();
+            InetAddress local = socket.getLocalAddress();
+            String ip = local instanceof Inet4Address && !local.isAnyLocalAddress() ? local.getHostAddress() : getLocalIp(socket.getInetAddress());
             String base = "http://" + ip + ":" + HTTP_PORT;
             String appPath = "/apps/" + APP_NAME;
 
@@ -355,26 +544,76 @@ public class DialServer {
         return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;");
     }
 
-    private static String getLocalIp() {
-        try {
-            for (NetworkInterface networkInterface : Collections.list(NetworkInterface.getNetworkInterfaces())) {
-                if (!networkInterface.isUp() || networkInterface.isLoopback() || networkInterface.isVirtual()) {
+    /**
+     * The local IPv4 address on the requester's subnet (boxes may have Wi-Fi and Ethernet up at once), else the first one.
+     */
+    private static String getLocalIp(InetAddress requester) {
+        String first = null;
+        for (NetworkInterface networkInterface : getLanInterfaces()) {
+            for (InterfaceAddress interfaceAddress : networkInterface.getInterfaceAddresses()) {
+                InetAddress address = interfaceAddress.getAddress();
+                if (!(address instanceof Inet4Address) || address.isLoopbackAddress()) {
                     continue;
                 }
-                String name = networkInterface.getName().toLowerCase(Locale.ROOT);
-                if (!name.startsWith("wlan") && !name.startsWith("eth")) {
-                    continue;
+                if (first == null) {
+                    first = address.getHostAddress();
                 }
-                for (InetAddress address : Collections.list(networkInterface.getInetAddresses())) {
-                    if (address instanceof Inet4Address && !address.isLoopbackAddress()) {
-                        return address.getHostAddress();
-                    }
+                if (requester instanceof Inet4Address && sameSubnet(address, requester, interfaceAddress.getNetworkPrefixLength())) {
+                    return address.getHostAddress();
                 }
             }
-        } catch (SocketException e) {
-            Log.e(TAG, "Can't get local address: %s", e.getMessage());
         }
-        return null;
+        return first;
+    }
+
+    private static boolean sameSubnet(InetAddress a, InetAddress b, int prefixLength) {
+        byte[] x = a.getAddress();
+        byte[] y = b.getAddress();
+        if (x.length != y.length || prefixLength <= 0 || prefixLength > 32) {
+            return false;
+        }
+        for (int bit = 0; bit < prefixLength; bit++) {
+            int mask = 0x80 >> (bit % 8);
+            if ((x[bit / 8] & mask) != (y[bit / 8] & mask)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static List<NetworkInterface> getLanInterfaces() {
+        List<NetworkInterface> result = new ArrayList<>();
+        try {
+            for (NetworkInterface networkInterface : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                if (!networkInterface.isUp() || networkInterface.isLoopback() || networkInterface.isVirtual()
+                        || networkInterface.isPointToPoint() || !networkInterface.supportsMulticast()) {
+                    continue;
+                }
+                // TUBIO: any LAN interface (Wi-Fi chips use wlan/ra/mlan/wifi..., Ethernet eth/en...), never VPN/mobile/virtual ones
+                String name = networkInterface.getName().toLowerCase(Locale.ROOT);
+                if (name.startsWith("tun") || name.startsWith("ppp") || name.startsWith("rmnet") || name.startsWith("dummy")
+                        || name.startsWith("p2p") || name.startsWith("ipsec") || name.startsWith("clat") || name.startsWith("v4-")
+                        || name.startsWith("docker") || name.startsWith("veth") || name.startsWith("ap")) {
+                    continue;
+                }
+                if (!hasIpv4(networkInterface)) {
+                    continue;
+                }
+                result.add(networkInterface);
+            }
+        } catch (SocketException e) {
+            Log.e(TAG, "Can't list network interfaces: %s", e.getMessage());
+        }
+        return result;
+    }
+
+    private static boolean hasIpv4(NetworkInterface networkInterface) {
+        for (InetAddress address : Collections.list(networkInterface.getInetAddresses())) {
+            if (address instanceof Inet4Address && !address.isLoopbackAddress()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static void closeQuietly(DatagramSocket socket) {

@@ -5,8 +5,11 @@ import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
+import android.os.Build.VERSION;
 import android.util.AttributeSet;
 import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
 import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -86,6 +89,17 @@ public class NavigateTitleView extends TitleView implements OnDataChange, Accoun
 
     @Override
     public View focusSearch(View focused, int direction) {
+        // TUBIO: inside the glass tab capsule: left/right stays in the capsule, up stays put, down -> rows (leanback)
+        TubioTabCapsule capsule = getTabCapsule();
+        if (capsule != null && focused != null && isDescendant(capsule, focused)) {
+            if (direction == View.FOCUS_LEFT || direction == View.FOCUS_RIGHT) {
+                return capsule.findNextTab(focused, direction);
+            }
+            if (direction == View.FOCUS_UP) {
+                return focused;
+            }
+        }
+
         View nextFoundFocusableViewInLayout = null;
 
         // Only concerned about focusing left and right at the moment
@@ -123,8 +137,33 @@ public class NavigateTitleView extends TitleView implements OnDataChange, Accoun
 
     @Override
     protected boolean onRequestFocusInDescendants(int direction, Rect previouslyFocusedRect) {
+        // TUBIO: entering the title bar from the rows lands on the active tab of the glass capsule
+        TubioTabCapsule capsule = getTabCapsule();
+        if (capsule != null && capsule.focusActiveTab()) {
+            return true;
+        }
+
         // Gives focus to the SearchOrb first....if not...default to normal descendant focus search
         return getSearchAffordanceView().requestFocus() || super.onRequestFocusInDescendants(direction, previouslyFocusedRect);
+    }
+
+    /**
+     * TUBIO: glass tab capsule (top center). May be null before inflation.
+     */
+    @Nullable
+    public TubioTabCapsule getTabCapsule() {
+        return findViewById(R.id.tubio_tab_capsule);
+    }
+
+    private static boolean isDescendant(View parent, View child) {
+        View current = child;
+        while (current != null) {
+            if (current == parent) {
+                return true;
+            }
+            current = current.getParent() instanceof View ? (View) current.getParent() : null;
+        }
+        return false;
     }
 
     @Override
@@ -148,9 +187,8 @@ public class NavigateTitleView extends TitleView implements OnDataChange, Accoun
         mBrandingVisibility = (flags & BRANDING_VIEW_VISIBLE) == BRANDING_VIEW_VISIBLE
                 ? View.VISIBLE : View.INVISIBLE;
 
-        if (mIsSearchOrbEnabled) {
-            mSearchOrbView.setVisibility(View.GONE);
-        }
+        // TUBIO: leanback shows the search orb together with the title; it lives in the sidebar now
+        mSearchOrbView.setVisibility(View.GONE);
 
         if (mIsAccountViewEnabled) {
             mAccountView.setVisibility(mSearchVisibility);
@@ -193,8 +231,10 @@ public class NavigateTitleView extends TitleView implements OnDataChange, Accoun
         MainUIData mainUIData = MainUIData.instance(getContext());
 
         mSearchOrbView = findViewById(R.id.title_orb);
+        applyGlassStyle(mSearchOrbView);
 
         mAccountView = findViewById(R.id.account_orb);
+        applyGlassStyle(mAccountView);
         mAccountView.setOnOrbClickedListener(v -> AccountSelectionPresenter.instance(getContext()).nextAccountOrDialog());
         mAccountView.setOnOrbLongClickedListener(v -> {
             AccountSettingsPresenter.instance(getContext()).show();
@@ -203,10 +243,12 @@ public class NavigateTitleView extends TitleView implements OnDataChange, Accoun
         TooltipCompatHandler.setTooltipText(mAccountView, getContext().getString(R.string.settings_accounts));
 
         mLanguageView = findViewById(R.id.language_orb);
+        applyGlassStyle(mLanguageView);
         mLanguageView.setOnOrbClickedListener(v -> LanguageSettingsPresenter.instance(getContext()).show());
         TooltipCompatHandler.setTooltipText(mLanguageView, getContext().getString(R.string.settings_language_country));
 
         mExitPip = findViewById(R.id.exit_pip);
+        applyGlassStyle(mExitPip);
         mPipTitle = findViewById(R.id.pip_title);
         mExitPip.setOnOrbClickedListener(v -> ViewManager.instance(getContext()).startView(PlaybackView.class));
         ViewUtil.enableMarquee(mPipTitle);
@@ -223,22 +265,54 @@ public class NavigateTitleView extends TitleView implements OnDataChange, Accoun
         updateButtonsVisibility();
     }
 
+    /**
+     * TUBIO: turn a leanback orb (big colored circle with pulsing color animation) into a small glass circle button:
+     * glass disc when idle, white disc when focused, white icon -> dark icon.<br/>
+     * The disc background is a state list (not a GradientDrawable) so SearchOrbView's color pulse becomes a no-op.
+     * Icon drawables must be state aware (see tubio_browse_ic_*) and the icon color filter must stay transparent.
+     */
+    private void applyGlassStyle(SearchOrbView orb) {
+        if (orb == null || orb.getChildCount() < 2) {
+            return;
+        }
+
+        // SearchOrbView children (see lb_search_orb.xml): [0] orb disc, [1] icon
+        View disc = orb.getChildAt(0);
+        View icon = orb.getChildAt(1);
+
+        int size = getResources().getDimensionPixelSize(R.dimen.tubio_browse_orb_size);
+        ViewGroup.LayoutParams params = disc.getLayoutParams();
+        params.width = size;
+        params.height = size;
+        disc.setLayoutParams(params);
+        disc.setBackgroundResource(R.drawable.tubio_circle_selector);
+        disc.setDuplicateParentStateEnabled(true);
+        icon.setDuplicateParentStateEnabled(true);
+
+        if (VERSION.SDK_INT >= 21) {
+            disc.setOutlineProvider(null); // no elevation shadow
+        }
+
+        Colors colors = orb.getOrbColors();
+        orb.setOrbColors(new Colors(colors.color, colors.brightColor, Color.TRANSPARENT));
+    }
+
     private void updateButtonsVisibility() {
         MainUIData mainUIData = MainUIData.instance(getContext());
 
-        mIsSearchOrbEnabled = !mainUIData.isTopButtonEnabled(MainUIData.TOP_BUTTON_SEARCH);
-        mIsAccountViewEnabled = mainUIData.isTopButtonEnabled(MainUIData.TOP_BUTTON_BROWSE_ACCOUNTS);
+        // TUBIO: search + account live in the sidebar (profile row / Search row), the clock in the sidebar profile row.
+        // The views stay in the layout (hidden) because leanback looks them up by id.
+        mIsSearchOrbEnabled = false;
+        mIsAccountViewEnabled = false;
         mIsLanguageViewEnabled = mainUIData.isTopButtonEnabled(MainUIData.TOP_BUTTON_CHANGE_LANGUAGE);
-        mIsGlobalClockEnabled = GeneralData.instance(getContext()).isGlobalClockEnabled();
+        mIsGlobalClockEnabled = false;
 
-        mSearchOrbView.setVisibility(mIsSearchOrbEnabled ? View.VISIBLE : View.GONE);
-        mAccountView.setVisibility(mIsAccountViewEnabled ? View.VISIBLE : View.GONE);
+        mSearchOrbView.setVisibility(View.GONE);
+        mAccountView.setVisibility(View.GONE);
         mLanguageView.setVisibility(mIsLanguageViewEnabled ? View.VISIBLE : View.GONE);
-        mGlobalClock.setVisibility(mIsGlobalClockEnabled ? View.VISIBLE : View.GONE);
-        mGlobalDate.setVisibility(mIsGlobalClockEnabled ? View.VISIBLE : View.GONE);
+        mGlobalClock.setVisibility(View.GONE);
+        mGlobalDate.setVisibility(View.GONE);
 
-        Utils.postDelayed(this::updateAccountIcon, 1_000); // give a time to engine to fetch an updated icon url
-        //updateAccountIcon();
         updateLanguageIcon();
     }
 
@@ -291,9 +365,10 @@ public class NavigateTitleView extends TitleView implements OnDataChange, Accoun
             //TooltipCompatHandler.setTooltipText(mAccountView, Utils.updateTooltip(getContext(), accountName));
             TooltipCompatHandler.setTooltipText(mAccountView, accountName);
         } else {
+            // TUBIO: state-aware vector (white on glass, dark on the white focused disc). Icon filter stays transparent.
             Colors orbColors = mAccountView.getOrbColors();
-            mAccountView.setOrbColors(new Colors(orbColors.color, orbColors.brightColor, ContextCompat.getColor(getContext(), R.color.orb_icon_color)));
-            mAccountView.setOrbIcon(ContextCompat.getDrawable(getContext(), R.drawable.browse_title_account));
+            mAccountView.setOrbColors(new Colors(orbColors.color, orbColors.brightColor, Color.TRANSPARENT));
+            mAccountView.setOrbIcon(ContextCompat.getDrawable(getContext(), R.drawable.tubio_browse_ic_account));
             TooltipCompatHandler.setTooltipText(mAccountView, getContext().getString(R.string.dialog_account_none));
         }
     }
@@ -329,9 +404,12 @@ public class NavigateTitleView extends TitleView implements OnDataChange, Accoun
         }
 
         // Size of the view might increase after icon change (bug on some firmwares). So, it's better to cache initial values.
+        // TUBIO: avatar/flag sit inside the glass disc with a small inset, so the disc stays visible as a ring
+        // (and turns into a white ring when focused).
         if (mIconWidth == 0 || mIconHeight == 0) {
-            mIconWidth = view.getWidth();
-            mIconHeight = view.getHeight();
+            int inset = getResources().getDimensionPixelSize(R.dimen.tubio_space_xs);
+            mIconWidth = Math.max(view.getWidth() - inset * 2, 1);
+            mIconHeight = Math.max(view.getHeight() - inset * 2, 1);
         }
 
         try {

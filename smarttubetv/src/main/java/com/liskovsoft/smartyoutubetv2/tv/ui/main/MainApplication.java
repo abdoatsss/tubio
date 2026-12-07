@@ -1,18 +1,26 @@
 package com.liskovsoft.smartyoutubetv2.tv.ui.main;
 
+import android.app.Activity;
+import android.content.Context;
+import android.content.Intent;
 import android.os.Build.VERSION;
 
 import androidx.annotation.NonNull;
 import androidx.multidex.MultiDexApplication;
 import androidx.work.Configuration;
 
+import com.convx.music.TubioMusicRuntime;
+import com.convx.music.ui.tv.TubioBridge;
 import com.liskovsoft.sharedutils.helpers.Helpers;
 import com.liskovsoft.sharedutils.helpers.MessageHelpers;
 import com.liskovsoft.smartyoutubetv2.common.app.models.data.BrowseSection;
 import com.liskovsoft.smartyoutubetv2.common.app.presenters.BrowsePresenter;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.PlaybackPresenter;
 import com.liskovsoft.smartyoutubetv2.common.app.views.AddDeviceView;
 import com.liskovsoft.smartyoutubetv2.common.app.views.AppDialogView;
 import com.liskovsoft.smartyoutubetv2.common.app.views.BrowseView;
+import com.liskovsoft.smartyoutubetv2.common.app.views.ProfilePickerView;
+import com.liskovsoft.smartyoutubetv2.tv.ui.profiles.ProfilePickerActivity;
 import com.liskovsoft.smartyoutubetv2.common.app.views.ChannelUploadsView;
 import com.liskovsoft.smartyoutubetv2.common.app.views.ChannelView;
 import com.liskovsoft.smartyoutubetv2.common.app.views.PlaybackView;
@@ -25,6 +33,7 @@ import com.liskovsoft.smartyoutubetv2.common.exoplayer.ExoMediaSourceFactory;
 import com.liskovsoft.smartyoutubetv2.common.prefs.NetworkData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerData;
 import com.liskovsoft.smartyoutubetv2.common.prefs.PlayerTweaksData;
+import com.liskovsoft.smartyoutubetv2.common.utils.TubioMusicLauncher;
 import com.liskovsoft.smartyoutubetv2.tv.ui.adddevice.AddDeviceActivity;
 import com.liskovsoft.smartyoutubetv2.tv.ui.browse.BrowseActivity;
 import com.liskovsoft.smartyoutubetv2.tv.ui.channel.ChannelActivity;
@@ -35,6 +44,7 @@ import com.liskovsoft.smartyoutubetv2.tv.ui.playback.PlaybackActivity;
 import com.liskovsoft.smartyoutubetv2.tv.ui.search.tags.SearchTagsActivity;
 import com.liskovsoft.smartyoutubetv2.tv.ui.signin.SignInActivity;
 import com.liskovsoft.smartyoutubetv2.tv.ui.webbrowser.WebBrowserActivity;
+import com.liskovsoft.smartyoutubetv2.tv.ui.widgets.glass.ConvxMotion;
 
 import org.conscrypt.Conscrypt;
 
@@ -85,9 +95,102 @@ public class MainApplication extends MultiDexApplication implements Configuratio
         }
 
         setupGlobalExceptionHandler();
+        setupMusicIntegration();
         setupViewManager();
         // A live stream with only a SABR URL is asked its head over it, before the player exists (e.g. a prefetch)
         ExoMediaSourceFactory.installSabrLiveHead();
+    }
+
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        TubioMusicRuntime.onTrimMemory(this, level);
+    }
+
+    private void setupMusicIntegration() {
+        TubioBridge.setEmbeddedCallbacks(new TubioBridge.EmbeddedCallbacks() {
+            @Override
+            public void openVideo(@NonNull Context context, @NonNull String videoId) {
+                PlaybackPresenter.instance(context).openVideo(videoId);
+            }
+
+            @Override
+            public void pauseVideo(@NonNull Context context) {
+                PlaybackView playbackView = PlaybackPresenter.instance(context).getView();
+                if (playbackView != null && playbackView.isPlaying()) {
+                    playbackView.setPlayWhenReady(false);
+                }
+            }
+
+            @Override
+            public int[] paletteColors(@NonNull Context context) {
+                return resolveMusicPalette(context);
+            }
+        });
+
+        TubioMusicLauncher.setBridge(new TubioMusicLauncher.Bridge() {
+            @Override
+            public boolean openMusic(@NonNull Context context, String videoId, String playlistId) {
+                PlaybackView playbackView = PlaybackPresenter.instance(context).getView();
+                if (playbackView != null && playbackView.isPlaying()) {
+                    playbackView.setPlayWhenReady(false);
+                }
+
+                Intent intent = new Intent(context, com.convx.music.ui.tubio.TubioMusicActivity.class);
+                intent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                if (!(context instanceof Activity)) {
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                }
+                intent.putExtra(TubioBridge.EXTRA_FROM_TUBIO, true);
+                intent.putExtra(TubioBridge.EXTRA_TUBIO_PACKAGE, getPackageName());
+                if (videoId != null && !videoId.trim().isEmpty()) {
+                    intent.putExtra(TubioBridge.EXTRA_VIDEO_ID, videoId.trim());
+                }
+                if (playlistId != null && !playlistId.trim().isEmpty()) {
+                    intent.putExtra(TubioBridge.EXTRA_PLAYLIST_ID, playlistId.trim());
+                }
+                context.startActivity(intent);
+                if (context instanceof Activity) {
+                    ConvxMotion.applyPageEnterTransition((Activity) context);
+                }
+                return true;
+            }
+
+            @Override
+            public void pauseMusic(@NonNull Context context) {
+                TubioMusicRuntime.pausePlayback();
+            }
+        });
+
+        TubioMusicRuntime.init(this);
+    }
+
+    /**
+     * Resolves the user's Tubio colour scheme so Tubio Music matches the rest of the app.
+     * Order matches TubioBridge.EmbeddedCallbacks.paletteColors.
+     */
+    private static int[] resolveMusicPalette(Context context) {
+        try {
+            int themeResId = com.liskovsoft.smartyoutubetv2.common.prefs.MainUIData.instance(context)
+                    .getColorScheme().paletteThemeResId;
+            android.view.ContextThemeWrapper themed = new android.view.ContextThemeWrapper(context, com.liskovsoft.smartyoutubetv2.tv.R.style.Tubio_Palette);
+            if (themeResId != 0) {
+                themed.getTheme().applyStyle(themeResId, true);
+            }
+            int[] attrs = {
+                    com.liskovsoft.smartyoutubetv2.tv.R.attr.tubioBackground, com.liskovsoft.smartyoutubetv2.tv.R.attr.tubioGlassFill, com.liskovsoft.smartyoutubetv2.tv.R.attr.tubioGlassFillLight,
+                    com.liskovsoft.smartyoutubetv2.tv.R.attr.tubioPanelFill, com.liskovsoft.smartyoutubetv2.tv.R.attr.tubioCapsuleFill, com.liskovsoft.smartyoutubetv2.tv.R.attr.tubioAccent
+            };
+            int[] result = new int[attrs.length];
+            for (int i = 0; i < attrs.length; i++) {
+                android.content.res.TypedArray a = themed.obtainStyledAttributes(new int[] {attrs[i]});
+                result[i] = a.getColor(0, 0);
+                a.recycle();
+            }
+            return result;
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     /**
@@ -114,6 +217,7 @@ public class MainApplication extends MultiDexApplication implements Configuratio
         viewManager.register(SearchView.class, SearchTagsActivity.class, BrowseActivity.class);
         viewManager.register(SignInView.class, SignInActivity.class, BrowseActivity.class);
         viewManager.register(AddDeviceView.class, AddDeviceActivity.class, BrowseActivity.class);
+        viewManager.register(ProfilePickerView.class, ProfilePickerActivity.class, BrowseActivity.class);
         viewManager.register(ChannelView.class, ChannelActivity.class, BrowseActivity.class);
         viewManager.register(ChannelUploadsView.class, ChannelUploadsActivity.class, BrowseActivity.class);
         viewManager.register(WebBrowserView.class, WebBrowserActivity.class, BrowseActivity.class);

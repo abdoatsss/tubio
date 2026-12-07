@@ -300,6 +300,48 @@ public final class Video {
         return secondTitle;
     }
 
+    /**
+     * TUBIO: streaming-style card subtitle, e.g. "Tokio Hotel \u00B7 4d ago".<br/>
+     * Splits the raw subtitle on bullets / NBSP padding, drops bare view counts ("95K", "1.2M views")
+     * and joins what is left with " \u00B7 ". Falls back to the raw subtitle when nothing usable remains.
+     */
+    public CharSequence getCardSecondTitle() {
+        CharSequence raw = secondTitle;
+
+        if (raw == null) {
+            return null;
+        }
+
+        // strip bidi control chars added by BidiFormatter
+        String text = raw.toString().replaceAll("[\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069]", "");
+        text = text.replaceAll("(\\d)\\u00A0(\\p{L})", "$1 $2"); // "95\u00A0K" is one item
+        // separators seen in the wild: " \u2022 ", " \u00B7 ", "  \u00A0  " (spaces + NBSP mix), runs of 3+ spaces
+        String[] parts = text.split("[\\s\\u00A0\\u2002-\\u200A\\u202F]*[\\u2022\\u00B7\\u00A0\\u2002-\\u200A\\u202F][\\s\\u00A0\\u2002-\\u200A\\u202F]*|\\s{3,}");
+        StringBuilder result = new StringBuilder();
+
+        for (String part : parts) {
+            String item = part.replace('\u00A0', ' ').trim();
+
+            if (item.isEmpty() || isViewCountText(item)) {
+                continue;
+            }
+
+            if (result.length() > 0) {
+                result.append(" \u00B7 ");
+            }
+
+            result.append(item);
+        }
+
+        return result.length() > 0 ? result.toString() : raw;
+    }
+
+    private static boolean isViewCountText(String item) {
+        // "95K", "1.2M", "216 K", "1,234 views", "12 Mio. Aufrufe"
+        return item.matches("(?iu)^[\\d.,]+\\s?(k|m|b|mio\\.?|mrd\\.?|tsd\\.?)?\\s*(views?|aufrufe|vues|visualizaciones|visualiza\\S*|watching)?$")
+                && !item.matches("^[\\d.,]+$") || item.matches("(?iu)^[\\d.,]+\\s?[kmb]$");
+    }
+
     public CharSequence getSecondTitleFull() {
         // Don't sync future translation because of not precise info
         return metadataSecondTitle != null && !isUpcoming ? metadataSecondTitle : secondTitle;

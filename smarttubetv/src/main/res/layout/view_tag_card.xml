@@ -10,7 +10,7 @@
         android:layout_height="wrap_content"
         android:layout_centerVertical="true"
         android:layout_alignParentStart="true"
-        android:paddingStart="8dp"
+        android:paddingStart="@dimen/tubio_space_m"
         android:paddingEnd="0dp"
         android:paddingTop="4dp"
         android:paddingBottom="4dp"
@@ -21,10 +21,11 @@
         android:layout_height="wrap_content"
         android:layout_centerVertical="true"
         android:layout_toEndOf="@+id/image_icon"
-        android:paddingStart="8dp"
-        android:paddingEnd="8dp"
-        android:paddingTop="4dp"
-        android:paddingBottom="4dp"
-        android:textSize="18sp"
-        android:textColor="@color/white"/>
+        android:paddingStart="@dimen/tubio_space_m"
+        android:paddingEnd="@dimen/tubio_space_m"
+        android:paddingTop="@dimen/tubio_space_s"
+        android:paddingBottom="@dimen/tubio_space_s"
+        android:fontFamily="sans-serif-medium"
+        android:textSize="@dimen/tubio_text_callout"
+        android:textColor="@color/tubio_text_primary"/>
 </RelativeLayout>

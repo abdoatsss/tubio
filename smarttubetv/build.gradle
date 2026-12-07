@@ -1,27 +1,5 @@
 apply from: gradle.ext.sharedModulesConstants
 
-buildscript {
-    repositories {
-        google()
-        mavenCentral()
-        jcenter()
-    }
-
-    dependencies {
-        // These docs use an open ended version so that our plugin
-        // can be updated quickly in response to Android tooling updates
-
-        // Check that you have the Google Services Gradle plugin v4.3.2 or later
-        // (if not, add it).
-        classpath 'com.google.gms:google-services:4.3.15'
-
-        // Add the Crashlytics Gradle plugin.
-        // https://firebase.google.com/docs/crashlytics/get-started?platform=android
-        // https://firebase.google.com/docs/android/setup
-        classpath 'com.google.firebase:firebase-crashlytics-gradle:2.7.1'
-    }
-}
-
 apply plugin: 'com.android.application'
 
 def keystorePropertiesFile = rootProject.file("keystore.properties")
@@ -30,21 +8,13 @@ if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
 }
 
-// The first letter of the flavor name must be in uppercase
-if (new File("${projectDir}/google-services.json").exists() && (getGradle().getStartParameter().getTaskRequests().toString().contains("Stbeta") ||
-        getGradle().getStartParameter().getTaskRequests().toString().contains("Ststable"))) {
-    // Google Services Gradle plugin (transforms google-services.json file)
-    apply plugin: 'com.google.gms.google-services'
-
-    // Apply the Crashlytics Gradle plugin
-    apply plugin: 'com.google.firebase.crashlytics'
-}
 
 android {
     // FIX: Default interface methods are only supported starting with Android N (--min-api 24)
     compileOptions {
-        sourceCompatibility JavaVersion.VERSION_1_8
-        targetCompatibility JavaVersion.VERSION_1_8
+        coreLibraryDesugaringEnabled true
+        sourceCompatibility JavaVersion.VERSION_21
+        targetCompatibility JavaVersion.VERSION_21
     }
 
     compileSdkVersion project.properties.compileSdkVersion
@@ -54,11 +24,14 @@ android {
     
     defaultConfig {
         // values linked with applicationId: searchable.searchSuggestAuthority, searchable.searchSuggestIntentData, VideoContract.CONTENT_AUTHORITY
-        applicationId "app.smarttube"
-        minSdkVersion project.properties.minSdkVersion
-        targetSdkVersion project.properties.targetSdkVersion
-        versionCode 2479
-        versionName "32.89"
+        // Tubio ships as ONE build (no beta/stable/fdroid flavors). Library modules still declare
+        // SmartTube's flavors, so always consume their "stfdroid" variant (no Google services).
+        applicationId "app.tubio"
+        minSdkVersion 26 // Android 8.0+ (required by embedded Tubio Music Compose/Media3 modules)
+        targetSdkVersion project.properties.compileSdkVersion
+        missingDimensionStrategy 'default', 'stfdroid'
+        versionCode 2481
+        versionName "1.0.4"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField "long", "TIMESTAMP", System.currentTimeMillis() + "L"
 
@@ -71,7 +44,7 @@ android {
 
         // The content of Universal apk
         ndk {
-            abiFilters 'armeabi-v7a', 'arm64-v8a'
+            abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86'
         }
     }
 
@@ -88,17 +61,28 @@ android {
         }
     }
 
+    // TUBIO signing. Official releases are signed with the private Tubio key, supplied either by
+    // keystore.properties (local, gitignored) or by TUBIO_* environment variables (GitHub Actions secrets).
+    // Contributors don't need it: debug builds use their own debug key and install as app.tubio.debug.
+    def releaseKey = [
+            storeFile    : System.getenv("TUBIO_KEYSTORE_FILE") ?: keystoreProperties['storeFile'],
+            storePassword: System.getenv("TUBIO_KEYSTORE_PASSWORD") ?: keystoreProperties['storePassword'],
+            keyAlias     : System.getenv("TUBIO_KEY_ALIAS") ?: keystoreProperties['keyAlias'],
+            keyPassword  : System.getenv("TUBIO_KEY_PASSWORD") ?: keystoreProperties['keyPassword'],
+    ]
+    def hasReleaseKey = releaseKey.storeFile && releaseKey.storePassword && releaseKey.keyAlias && releaseKey.keyPassword
+
     signingConfigs {
         release {
-            if (keystorePropertiesFile.exists()) {
-                storeFile = file(keystoreProperties['storeFile'])
-                storePassword = keystoreProperties['storePassword']
-                keyAlias = keystoreProperties['keyAlias']
-                keyPassword = keystoreProperties['keyPassword']
+            if (hasReleaseKey) {
+                storeFile = rootProject.file(releaseKey.storeFile)
+                storePassword = releaseKey.storePassword
+                keyAlias = releaseKey.keyAlias
+                keyPassword = releaseKey.keyPassword
             }
         }
     }
-    
+
     buildTypes {
         release {
             // Enable minification
@@ -107,15 +91,18 @@ android {
 
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
 
-            if (keystorePropertiesFile.exists()) {
+            if (hasReleaseKey) {
                 signingConfig signingConfigs.release
+            } else {
+                // No Tubio key: sign with the local debug key so the APK still installs for testing.
+                // Such an APK can't update an official Tubio install (different signature).
+                signingConfig signingConfigs.debug
             }
         }
-        // Use same key for release and debug for testing
         debug {
-            if (keystorePropertiesFile.exists()) {
-                signingConfig signingConfigs.release
-            }
+            // Installs next to the official app instead of clashing with it
+            applicationIdSuffix ".debug"
+            versionNameSuffix "-debug"
         }
     }
 
@@ -123,14 +110,13 @@ android {
     // https://stackoverflow.com/questions/18332474/how-to-set-versionname-in-apk-filename-using-gradle
     applicationVariants.all { variant ->
         variant.outputs.all { output ->
-            def project = "SmartTube"
-            def flavor = variant.productFlavors[-1].name.substring(2) // remove st prefix
+            def project = "Tubio"
             def buildType = variant.buildType.name.take(1)
             def version = variant.versionName
             def arch = output.getFilter(com.android.build.OutputFile.ABI)
             arch = arch != null ? arch : "universal"
 
-            def newApkName = sprintf("%s_%s_%s_%s.apk", [project, flavor, version, arch])
+            def newApkName = sprintf("%s_%s_%s.apk", [project, version, arch])
 
             // gradle 4.6 migration
             output.outputFileName = new File(newApkName)
@@ -138,14 +124,13 @@ android {
     }
 
     packagingOptions {
-        // openvpn module fix: More than one file was found with OS independent path 'META-INF/com.android.tools/proguard/coroutines.pro'
-        //exclude 'META-INF/com.android.tools/proguard/coroutines.pro'
-        // Not working!
-        // exclude '**/SearchOrbView.class'
-
-        // Remove unneeded arches from universal apk here because 'splits' cannot do this
-        // exclude "lib/x86_64/**"
-        // exclude "lib/armeabi/**"
+        exclude 'META-INF/CONTRIBUTORS.md'
+        exclude 'META-INF/LICENSE.md'
+        exclude 'META-INF/NOTICE.md'
+        exclude 'META-INF/INDEX.LIST'
+        exclude 'META-INF/io.netty.versions.properties'
+        exclude 'META-INF/AL2.0'
+        exclude 'META-INF/LGPL2.1'
     }
 
     lintOptions {
@@ -153,31 +138,6 @@ android {
         //checkReleaseBuilds false // fix for ClassNotFoundException: com.android.tools.lint.client.api.Vendor
     }
 
-    // gradle 4.6 migration: disable dimensions mechanism
-    // more: https://proandroiddev.com/advanced-android-flavors-part-4-a-new-version-fc2ad80c01bb
-    flavorDimensions "default"
-
-    // NOTE: The main goal of prefixing a flavor is to group flavors' folders together
-    productFlavors {
-        stbeta {
-            applicationId "org.smarttube.beta"
-            targetSdkVersion project.properties.compileSdkVersion
-        }
-        ststable {
-            applicationId "org.smarttube.stable"
-            targetSdkVersion project.properties.compileSdkVersion
-        }
-        stfdroid {
-            applicationId "app.smarttube.fdroid"
-            minSdkVersion 21
-            targetSdkVersion project.properties.compileSdkVersion
-
-            // The content of Universal apk
-            ndk {
-                abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86'
-            }
-        }
-    }
 }
 
 dependencies {
@@ -192,6 +152,7 @@ dependencies {
     implementation 'androidx.constraintlayout:constraintlayout:' + constraintLayoutXVersion
 
     implementation 'com.github.bumptech.glide:glide:' + glideVersion
+    implementation 'com.google.zxing:core:3.4.1' // Tubio: QR codes for sign-in are drawn on the TV, no web service
     implementation 'com.github.bumptech.glide:annotations:' + glideVersion
     annotationProcessor 'com.github.bumptech.glide:compiler:' + glideVersion
     implementation 'com.github.zjupure:webpdecoder:' + webpDecoderVersion
@@ -224,7 +185,11 @@ dependencies {
     androidTestImplementation 'androidx.test:rules:' + testXSupportVersion
     androidTestImplementation 'androidx.test.espresso:espresso-core:' + espressoVersion
 
-    implementation project(':fragment-1.1.0')
+    implementation project(':music')
+    implementation project(':design-system')
+    implementation 'androidx.dynamicanimation:dynamicanimation:1.0.0'
+    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs_nio:2.1.5'
+    implementation 'androidx.fragment:fragment:1.8.9'
     implementation project(':leanback-1.0.0')
     implementation project(':common')
     implementation project(':sharedutils')
@@ -236,15 +201,6 @@ dependencies {
     implementation 'io.reactivex.rxjava2:rxandroid:' + rxAndroidVersion
     implementation 'io.reactivex.rxjava2:rxjava:' + rxJavaVersion
 
-    // Add the Firebase Crashlytics SDK.
-
-    stbetaImplementation('com.google.firebase:firebase-crashlytics:' + firebaseCrashlyticsVersion) {
-        transitive = true
-    }
-
-    ststableImplementation('com.google.firebase:firebase-crashlytics:' + firebaseCrashlyticsVersion) {
-        transitive = true
-    }
 
     // debugImplementation 'com.squareup.leakcanary:leakcanary-android:2.14'
 

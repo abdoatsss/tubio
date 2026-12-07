@@ -39,6 +39,8 @@ public class TrackSelectorManager implements TrackSelectorCallback {
     private final Context mContext;
     public static final int RENDERER_INDEX_UNKNOWN = -1;
     public static final int RENDERER_INDEX_VIDEO = 0;
+    private static final int LADDER_MIN_HEIGHT = 360;
+    private boolean mAdaptiveVideoEnabled;
     public static final int RENDERER_INDEX_AUDIO = 1;
     public static final int RENDERER_INDEX_SUBTITLE = 2;
     private static final String TAG = TrackSelectorManager.class.getSimpleName();
@@ -319,7 +321,7 @@ public class TrackSelectorManager implements TrackSelectorCallback {
         MediaTrack matchedTrack = findBestMatch(selectedTrack);
 
         if (matchedTrack.groupIndex != -1) {
-            Definition definition = new Definition(groups.get(matchedTrack.groupIndex), matchedTrack.trackIndex);
+            Definition definition = createDefinition(groups.get(matchedTrack.groupIndex), matchedTrack);
             definitionPair = new Pair<>(definition, matchedTrack);
             setSelection(matchedTrack.rendererIndex, matchedTrack.groupIndex, matchedTrack.trackIndex);
         } else {
@@ -327,6 +329,77 @@ public class TrackSelectorManager implements TrackSelectorCallback {
         }
 
         return definitionPair;
+    }
+
+    /**
+     * TUBIO: fast start. For video the selection is an adaptive ladder: same codec and frame rate, from 360p (or the
+     * target, if lower) up to the chosen quality. Playback starts at what the measured bandwidth can fill quickly and
+     * steps up to the chosen quality once enough is buffered, instead of waiting for the full-size first segment.
+     * The ladder never goes above the chosen quality. Other renderers keep their single fixed track.
+     */
+    /**
+     * TUBIO: allow the adaptive video ladder for the next source (off for live and url based sources)
+     */
+    public void setAdaptiveVideoEnabled(boolean enabled) {
+        mAdaptiveVideoEnabled = enabled;
+    }
+
+    private Definition createDefinition(TrackGroup group, MediaTrack target) {
+        Format targetFormat = target.format;
+
+        if (!mAdaptiveVideoEnabled || target.rendererIndex != RENDERER_INDEX_VIDEO || targetFormat == null || targetFormat.height <= 0 || group.length < 2) {
+            return new Definition(group, target.trackIndex);
+        }
+
+        int minHeight = Math.min(LADDER_MIN_HEIGHT, targetFormat.height);
+        List<Integer> tracks = new ArrayList<>();
+        tracks.add(target.trackIndex);
+
+        for (int i = 0; i < group.length; i++) {
+            if (i == target.trackIndex) {
+                continue;
+            }
+
+            Format format = group.getFormat(i);
+
+            if (format.height <= 0 || format.height > targetFormat.height || format.height < minHeight) {
+                continue;
+            }
+
+            if (!Helpers.equals(format.sampleMimeType, targetFormat.sampleMimeType)) {
+                continue;
+            }
+
+            // HDR and SDR share the codec mime type (e.g. itag 336 vs 308): never mix them, each switch would flip
+            // the TV's HDMI mode (blank screen) or show wrong colors
+            if (TrackSelectorUtil.isHdrFormat(format) != TrackSelectorUtil.isHdrFormat(targetFormat)) {
+                continue;
+            }
+
+            boolean fpsKnown = format.frameRate > 0 && targetFormat.frameRate > 0;
+            if (fpsKnown && Math.abs(format.frameRate - targetFormat.frameRate) >= 1) {
+                continue;
+            }
+
+            if (format.bitrate > 0 && targetFormat.bitrate > 0 && format.bitrate > targetFormat.bitrate) {
+                continue;
+            }
+
+            tracks.add(i);
+        }
+
+        if (tracks.size() < 2) {
+            return new Definition(group, target.trackIndex);
+        }
+
+        int[] result = new int[tracks.size()];
+        for (int i = 0; i < result.length; i++) {
+            result[i] = tracks.get(i);
+        }
+
+        Log.d(TAG, "Adaptive video ladder: %s tracks up to %sp", result.length, targetFormat.height);
+
+        return new Definition(group, result);
     }
 
     private Pair<Definition, MediaTrack> createRendererSelection(int rendererIndex, TrackGroupArray groups, Parameters params) {

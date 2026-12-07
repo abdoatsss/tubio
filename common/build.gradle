@@ -14,6 +14,8 @@ android {
     testOptions.unitTests.includeAndroidResources = true
 
     defaultConfig {
+        // Tubio: single build. Flavored submodule libraries resolve to their "stfdroid" variant.
+        missingDimensionStrategy 'default', 'stfdroid'
         minSdkVersion project.properties.minSdkVersion
         targetSdkVersion project.properties.targetSdkVersion
         versionCode 10
@@ -40,15 +42,6 @@ android {
         disable 'MissingQuantity'
     }
 
-    // gradle 4.6 migration: disable dimensions mechanism
-    // more: https://proandroiddev.com/advanced-android-flavors-part-4-a-new-version-fc2ad80c01bb
-    flavorDimensions "default"
-
-    productFlavors {
-        stbeta {}
-        ststable {}
-        stfdroid {}
-    }
 }
 
 dependencies {
@@ -59,7 +52,7 @@ dependencies {
     testImplementation 'org.robolectric:robolectric:' + robolectricVersion
 
     implementation project(':sharedutils')
-    implementation project(':fragment-1.1.0')
+    implementation 'androidx.fragment:fragment:1.8.9'
     implementation project(':mediaserviceinterfaces')
     implementation project(':youtubeapi')
     implementation project(':filepicker-lib')

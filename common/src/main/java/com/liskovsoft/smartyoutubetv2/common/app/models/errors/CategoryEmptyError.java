@@ -6,7 +6,7 @@ import androidx.annotation.Nullable;
 
 import com.liskovsoft.sharedutils.helpers.Helpers;
 import com.liskovsoft.smartyoutubetv2.common.R;
-import com.liskovsoft.smartyoutubetv2.common.app.presenters.YTSignInPresenter;
+import com.liskovsoft.smartyoutubetv2.common.app.presenters.dialogs.AccountSelectionPresenter;
 import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
 
 public class CategoryEmptyError implements ErrorFragmentData {
@@ -20,7 +20,8 @@ public class CategoryEmptyError implements ErrorFragmentData {
 
     @Override
     public void onAction() {
-        YTSignInPresenter.instance(mContext).start();
+        // Tubio: signing in = adding a profile. Go through "Who's watching"; its "+" opens the QR screen.
+        AccountSelectionPresenter.instance(mContext).show(true);
     }
 
     @Override

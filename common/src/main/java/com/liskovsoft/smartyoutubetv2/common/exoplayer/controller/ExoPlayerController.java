@@ -46,11 +46,14 @@ public class ExoPlayerController implements Player.EventListener, LiveStateProvi
     private final Context mContext;
     private final ExoMediaSourceFactory mMediaSourceFactory;
     private final TrackSelectorManager mTrackSelectorManager;
+    private boolean mAdaptiveVideo; // TUBIO: adaptive video ladder for the source being opened
     private final TrackInfoFormatter2 mTrackFormatter;
     private boolean mOnSourceChanged;
     private WeakReference<Video> mVideo;
     private final PlayerEventListener mEventListener;
     private SimpleExoPlayer mPlayer;
+    // TUBIO: last speed asked for. ExoPlayer reports the new speed only once it's applied (not while paused)
+    private float mRequestedSpeed = -1;
     private PlayerView mPlayerView;
     private VolumeBooster mVolumeBooster;
     private boolean mIsEnded;
@@ -80,11 +83,13 @@ public class ExoPlayerController implements Player.EventListener, LiveStateProvi
     }
 
     public void openSabr(MediaItemFormatInfo formatInfo) {
+        mAdaptiveVideo = !formatInfo.isLive(); // TUBIO: start low, step up (VOD)
         MediaSource mediaSource = mMediaSourceFactory.fromSabrFormatInfo(formatInfo);
         openMediaSource(mediaSource);
     }
 
     public void openDash(MediaItemFormatInfo formatInfo) {
+        mAdaptiveVideo = !formatInfo.isLive(); // TUBIO: start low, step up (VOD)
         MediaSource mediaSource = mMediaSourceFactory.fromDashFormatInfo(formatInfo);
         openMediaSource(mediaSource);
     }
@@ -147,6 +152,8 @@ public class ExoPlayerController implements Player.EventListener, LiveStateProvi
         resetPlayerState(); // fixes occasional video artifacts and problems with quality switching
         setQualityInfo("");
 
+        mTrackSelectorManager.setAdaptiveVideoEnabled(mAdaptiveVideo);
+        mAdaptiveVideo = false;
         mTrackSelectorManager.setMergedSource(mediaSource instanceof MergingMediaSource);
         mTrackSelectorManager.invalidate();
         mOnSourceChanged = true;
@@ -239,6 +246,7 @@ public class ExoPlayerController implements Player.EventListener, LiveStateProvi
     
     public void setPlayer(SimpleExoPlayer player) {
         mPlayer = player;
+        mRequestedSpeed = -1;
         player.addListener(this);
     }
 
@@ -417,7 +425,7 @@ public class ExoPlayerController implements Player.EventListener, LiveStateProvi
 
     public float getSpeed() {
         if (mPlayer != null) {
-            return mPlayer.getPlaybackParameters().speed;
+            return mRequestedSpeed > 0 ? mRequestedSpeed : mPlayer.getPlaybackParameters().speed;
         } else {
             return -1;
         }
@@ -425,6 +433,7 @@ public class ExoPlayerController implements Player.EventListener, LiveStateProvi
 
     public void setSpeed(float speed) {
         if (mPlayer != null && speed > 0) {
+            mRequestedSpeed = speed;
             if (PlayerTweaksData.instance(mContext).isAudioTimeStretchingEnabled()) {
                 mPlayer.setPlaybackParameters(new PlaybackParameters(speed, mPlayer.getPlaybackParameters().pitch));
             } else {
@@ -447,7 +456,7 @@ public class ExoPlayerController implements Player.EventListener, LiveStateProvi
 
     public void setPitch(float pitch) {
         if (mPlayer != null && pitch > 0) {
-            mPlayer.setPlaybackParameters(new PlaybackParameters(mPlayer.getPlaybackParameters().speed, pitch));
+            mPlayer.setPlaybackParameters(new PlaybackParameters(getSpeed(), pitch));
         }
     }
 

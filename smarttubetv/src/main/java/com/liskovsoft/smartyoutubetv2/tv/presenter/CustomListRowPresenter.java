@@ -7,5 +7,7 @@ public class CustomListRowPresenter extends ListRowPresenter {
     public CustomListRowPresenter() {
         super(ViewUtil.FOCUS_ZOOM_FACTOR, ViewUtil.FOCUS_DIMMER_ENABLED);
         setSelectEffectEnabled(ViewUtil.ROW_SELECT_EFFECT_ENABLED);
+        // TUBIO: the default Leanback z-shadow paints a dark box behind the whole card (thumbnail + text)
+        setShadowEnabled(false);
     }
 }
