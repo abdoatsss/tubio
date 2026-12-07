@@ -63,6 +63,11 @@ fun HubScreen(model: TubioViewModel) {
     val home = model.page("home") { repository.home() }.value
     val query = model.submittedQuery
     val search = query?.let { model.page("search/$it") { repository.search(it) }.value }
+    // Read here so each section can hand the list its own lazy rows.
+    val tab = model.tab.takeIf { query == null }
+    val explore = if (tab == HubTab.EXPLORE) model.page("explore") { repository.explore() }.value else null
+    val library = if (tab == HubTab.LIBRARY) model.page("library") { repository.library() }.value else null
+    val stats = if (tab == HubTab.STATS) model.page("stats") { repository.stats() }.value else null
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -74,16 +79,11 @@ fun HubScreen(model: TubioViewModel) {
             }
             HubHeader(model, art, searching = search?.loading == true)
         }
-        if (query != null && search != null) {
-            searchResults(model, search)
-        } else {
-            when (model.tab) {
-                HubTab.HOME -> homeContent(actions, home)
-                HubTab.EXPLORE -> exploreContent(model, actions)
-                HubTab.LIBRARY -> libraryContent(model, actions)
-                HubTab.STATS -> statsContent(model, actions)
-            }
-        }
+        if (search != null) searchResults(model, actions, search, model.chip)
+        if (tab == HubTab.HOME) homeContent(actions, home)
+        if (explore != null) exploreContent(model, actions, explore)
+        if (library != null) libraryContent(model, actions, library)
+        if (stats != null) statsContent(actions, stats)
     }
 }
 
@@ -234,44 +234,36 @@ private fun LazyListScope.homeContent(actions: TubioActions, home: Load<HomeData
     }
 }
 
-private fun LazyListScope.exploreContent(model: TubioViewModel, actions: TubioActions) {
-    item("explore") {
-        // The page state is read inside an item so the list updates when it arrives.
-        ExploreSections(model, actions)
-    }
-}
-
-@Composable
-private fun ExploreSections(model: TubioViewModel, actions: TubioActions) {
-    val state = model.page("explore") { actions.repository.explore() }.value
+private fun LazyListScope.exploreContent(model: TubioViewModel, actions: TubioActions, state: Load<ExploreData>) {
     val data = state.data
     if (data == null) {
-        if (state.error != null) TubioStatus(state.error) else TubioSkeletonRow()
+        item("explore-wait") { if (state.error != null) TubioStatus(state.error) else TubioSkeletonRow() }
         return
     }
-    Column {
-        if (data.moods.isNotEmpty()) {
-            SectionTitle("Moods & Genres")
-            Column(
-                Modifier.padding(start = PAGE_START, bottom = 30.dp).focusSection(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+    if (data.moods.isNotEmpty()) {
+        item("moods-title") { SectionTitle("Moods & Genres") }
+        val rows = data.moods.chunked(5)
+        items(rows.size, key = { "moods/$it" }) { index ->
+            Row(
+                Modifier.padding(start = PAGE_START, bottom = if (index == rows.lastIndex) 30.dp else 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                data.moods.chunked(5).forEach { row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        row.forEach { mood -> MoodTile(mood) { model.push(Screen.MoodPage(mood.title, mood.browseId, mood.params)) } }
-                    }
+                rows[index].forEach { mood ->
+                    MoodTile(mood) { model.push(Screen.MoodPage(mood.title, mood.browseId, mood.params)) }
                 }
             }
         }
-        if (data.newReleases.isNotEmpty()) ShelfRow("explore/new", Shelf("New Albums & Singles", data.newReleases))
-        if (data.trending.isNotEmpty()) {
-            SectionTitle("Charts & Trending")
-            data.trending.forEachIndexed { index, item ->
-                TrackRow(item, index + 1, "explore/trending/${item.id}") { actions.playList("Charts", data.trending, index) }
-            }
-            Spacer(Modifier.height(26.dp))
-        }
-        if (data.newVideos.isNotEmpty()) ShelfRow("explore/videos", Shelf("New Music Videos", data.newVideos))
+    }
+    if (data.newReleases.isNotEmpty()) {
+        item("new") { ShelfRow("explore/new", Shelf("New Albums & Singles", data.newReleases)) }
+    }
+    if (data.trending.isNotEmpty()) {
+        item("trending-title") { SectionTitle("Charts & Trending") }
+        trackList("explore/trending", data.trending) { _, index -> actions.playList("Charts", data.trending, index) }
+        item("trending-gap") { Spacer(Modifier.height(26.dp)) }
+    }
+    if (data.newVideos.isNotEmpty()) {
+        item("videos") { ShelfRow("explore/videos", Shelf("New Music Videos", data.newVideos)) }
     }
 }
 

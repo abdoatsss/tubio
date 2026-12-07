@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
@@ -48,10 +49,13 @@ import com.convx.music.lyrics.LyricsUtils
 import com.convx.music.playback.PlayerConnection
 import kotlinx.coroutines.delay
 
+/** Nothing sits directly left of the panel, so Left has to be told where to go. */
+private fun Modifier.leftTo(target: FocusRequester): Modifier = focusProperties { left = target }
+
 /** Up Next and Lyrics. The lyrics view drops the glass panel, like the desktop player. */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-fun PlayerPanel(connection: PlayerConnection, modifier: Modifier) {
+fun PlayerPanel(connection: PlayerConnection, controls: FocusRequester, modifier: Modifier) {
     var lyricsTab by rememberSaveable { mutableStateOf(false) }
     val song = connection.mediaMetadata.collectAsState().value
     val entity by connection.currentLyrics.collectAsState(initial = null)
@@ -78,7 +82,9 @@ fun PlayerPanel(connection: PlayerConnection, modifier: Modifier) {
             Modifier.then(if (lyricsTab) Modifier.glass(CircleShape).padding(4.dp) else Modifier),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            PanelTab("Up Next", !lyricsTab, "pl/upnext", selectedTab.takeIf { !lyricsTab }) { lyricsTab = false }
+            PanelTab("Up Next", !lyricsTab, "pl/upnext", selectedTab.takeIf { !lyricsTab }, Modifier.leftTo(controls)) {
+                lyricsTab = false
+            }
             PanelTab(
                 if (synced.isNotEmpty()) "Lyrics · Synced" else "Lyrics",
                 lyricsTab,
@@ -88,10 +94,11 @@ fun PlayerPanel(connection: PlayerConnection, modifier: Modifier) {
         }
         Box(Modifier.fillMaxWidth().weight(1f)) {
             when {
-                !lyricsTab -> UpNext(connection)
-                synced.isNotEmpty() -> SyncedLyrics(connection, synced)
+                !lyricsTab -> UpNext(connection, controls)
+                synced.isNotEmpty() -> SyncedLyrics(connection, synced, controls)
                 else -> PlainLyrics(
-                    when {
+                    controls = controls,
+                    text = when {
                         text == null -> "Looking for lyrics…"
                         text == LyricsEntity.LYRICS_NOT_FOUND || text.isEmpty() -> "No lyrics available for this track."
                         else -> text
@@ -103,10 +110,17 @@ fun PlayerPanel(connection: PlayerConnection, modifier: Modifier) {
 }
 
 @Composable
-private fun PanelTab(label: String, selected: Boolean, key: String, requester: FocusRequester?, onClick: () -> Unit) {
+private fun PanelTab(
+    label: String,
+    selected: Boolean,
+    key: String,
+    requester: FocusRequester?,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
     val colors = LocalTubioColors.current
     Box(
-        Modifier
+        modifier
             .tubioFocusable(radius = 15.dp, key = key, ringOffset = 1.dp, scale = 1.04f, requester = requester, onClick = onClick)
             .clip(CircleShape)
             .background(if (selected) Color(0x2EFFFFFF) else Color.Transparent)
@@ -121,7 +135,7 @@ private fun PanelTab(label: String, selected: Boolean, key: String, requester: F
 }
 
 @Composable
-private fun UpNext(connection: PlayerConnection) {
+private fun UpNext(connection: PlayerConnection, controls: FocusRequester) {
     val actions = LocalTubioActions.current
     val colors = LocalTubioColors.current
     val windows by connection.queueWindows.collectAsState()
@@ -144,6 +158,7 @@ private fun UpNext(connection: PlayerConnection) {
             Row(
                 Modifier
                     .fillMaxWidth()
+                    .leftTo(controls)
                     .tubioFocusable(
                         radius = 10.dp,
                         key = "queue/${metadata.id}",
@@ -170,7 +185,7 @@ private fun UpNext(connection: PlayerConnection) {
 
 /** The active line stays a third of the way down; OK on a line jumps there. */
 @Composable
-private fun SyncedLyrics(connection: PlayerConnection, lines: List<LyricsEntry>) {
+private fun SyncedLyrics(connection: PlayerConnection, lines: List<LyricsEntry>, controls: FocusRequester) {
     val state = rememberLazyListState()
     var active by remember(lines) { mutableIntStateOf(-1) }
     var browsedAt by remember { mutableLongStateOf(0L) }
@@ -207,6 +222,7 @@ private fun SyncedLyrics(connection: PlayerConnection, lines: List<LyricsEntry>)
             Box(
                 Modifier
                     .fillMaxWidth()
+                    .leftTo(controls)
                     .tubioFocusable(
                         radius = 8.dp,
                         key = "lyric/$index",
@@ -238,7 +254,7 @@ private fun SyncedLyrics(connection: PlayerConnection, lines: List<LyricsEntry>)
 }
 
 @Composable
-private fun PlainLyrics(text: String) {
+private fun PlainLyrics(text: String, controls: FocusRequester) {
     val colors = LocalTubioColors.current
     val paragraphs = remember(text) { text.split("\n") }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(8.dp)) {
@@ -246,6 +262,7 @@ private fun PlainLyrics(text: String) {
             Box(
                 Modifier
                     .fillMaxWidth()
+                    .leftTo(controls)
                     .tubioFocusable(radius = 6.dp, key = "plain/$index", scale = 1f, ring = false) {}
                     .padding(vertical = 2.dp),
             ) {

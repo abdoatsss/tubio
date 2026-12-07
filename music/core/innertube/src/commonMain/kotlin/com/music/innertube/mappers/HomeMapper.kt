@@ -13,6 +13,7 @@ import com.music.innertube.pages.HomePage
 import com.music.innertube.pages.MoodAndGenres
 import com.music.innertube.pages.NewReleaseAlbumPage
 import com.music.innertube.pages.RelatedPage
+import com.music.innertube.pages.SearchPage
 import io.ktor.client.call.body
 
 internal object HomeMapper {
@@ -97,9 +98,11 @@ internal object HomeMapper {
                     content.musicCarouselShelfRenderer != null -> {
                         BrowseResult.Item(
                             title = content.musicCarouselShelfRenderer.header?.musicCarouselShelfBasicHeaderRenderer?.title?.runs?.firstOrNull()?.text,
-                            items = content.musicCarouselShelfRenderer.contents
-                                .mapNotNull(MusicCarouselShelfRenderer.Content::musicTwoRowItemRenderer)
-                                .mapNotNull(RelatedPage.Companion::fromMusicTwoRowItemRenderer)
+                            items = content.musicCarouselShelfRenderer.contents.mapNotNull { entry ->
+                                // Song lists inside a carousel (Explore's trending) use list rows.
+                                entry.musicTwoRowItemRenderer?.let(RelatedPage.Companion::fromMusicTwoRowItemRenderer)
+                                    ?: entry.musicResponsiveListItemRenderer?.let(SearchPage::toYTItem)
+                            }
                         )
                     }
 

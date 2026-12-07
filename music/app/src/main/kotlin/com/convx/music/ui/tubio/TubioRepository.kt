@@ -116,17 +116,19 @@ class TubioRepository(private val database: MusicDatabase) {
     suspend fun explore(): ExploreData = withContext(Dispatchers.IO) {
         coroutineScope {
             val explore = async { YouTube.explore().getOrThrow() }
-            val charts = async { YouTube.getChartsPage().getOrNull() }
+            // The same page again for its song shelves: trending first, then new music videos.
+            val shelves = async { YouTube.browse("FEmusic_explore", null).getOrNull()?.items.orEmpty() }
             val page = explore.await()
-            val chartItems = charts.await()?.sections.orEmpty().flatMap { it.items }
-            val tracks = chartItems.filterIsInstance<SongItem>().map { it.toItem() }.distinctBy { it.id }
+            val songShelves = shelves.await()
+                .map { group -> group.items.filterIsInstance<SongItem>().map { it.toItem() }.distinctBy { it.id } }
+                .filter { it.isNotEmpty() }
             ExploreData(
                 moods = page.moodAndGenres.take(24).map {
                     Mood(it.title, it.stripeColor, it.endpoint.browseId, it.endpoint.params)
                 },
                 newReleases = page.newReleaseAlbums.map { it.toItem() },
-                trending = tracks.filter { it.kind == Kind.SONG }.ifEmpty { tracks }.take(12),
-                newVideos = tracks.filter { it.kind == Kind.VIDEO }.take(20),
+                trending = songShelves.getOrNull(0).orEmpty().take(12),
+                newVideos = songShelves.getOrNull(1).orEmpty().take(20),
             )
         }
     }

@@ -66,13 +66,16 @@ class TubioActions(
     var overlay by mutableStateOf<Overlay?>(null)
         private set
 
+    private var openedFrom: String? = null
+
     fun closeOverlay() {
         if (overlay == null) return
         overlay = null
-        model.top.focus.restore()
+        model.top.focus.restore(openedFrom)
     }
 
     fun show(next: Overlay) {
+        if (overlay == null) openedFrom = model.top.focus.lastKey
         overlay = next
     }
 

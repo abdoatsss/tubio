@@ -45,6 +45,9 @@ import androidx.compose.ui.zIndex
 class FocusMemory {
     var lastKey: String? = null
 
+    /** The last element of the page itself, ignoring the rail and the mini player. */
+    var pageKey: String? = null
+
     /**
      * False until the remote is used on this screen. Until then the screen's default element may
      * claim focus, even after Android has parked focus on whatever came first.
@@ -54,12 +57,22 @@ class FocusMemory {
     /** Bumped to ask the remembered item to take focus back. */
     var restoreTick by mutableIntStateOf(0)
 
-    fun restore() {
+    /**
+     * The element a pending restore is aimed at. Kept apart from [lastKey], which Android overwrites
+     * when it re-homes focus the moment a menu or page disappears.
+     */
+    var target: String? = null
+
+    fun restore(key: String? = lastKey) {
+        target = key
         restoreTick++
     }
 }
 
 val LocalFocusMemory = staticCompositionLocalOf { FocusMemory() }
+
+const val RAIL_PREFIX = "rail/"
+const val MINI_KEY = "mini"
 
 private fun isConfirmKey(code: Int) =
     code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER ||
@@ -116,7 +129,7 @@ fun Modifier.tubioFocusable(
     val lift by animateFloatAsState(if (focused) scale else 1f, tween(120), label = "tubioLift")
 
     LaunchedEffect(memory.restoreTick, isDefault) {
-        val wanted = if (!memory.touched) isDefault else key != null && memory.lastKey == key
+        val wanted = if (!memory.touched) isDefault else key != null && (memory.target ?: memory.lastKey) == key
         if (wanted) {
             withFrameNanos { }
             runCatching { target.requestFocus() }
@@ -133,14 +146,20 @@ fun Modifier.tubioFocusable(
         .focusRequester(target)
         .onFocusChanged {
             focused = it.isFocused
-            if (it.isFocused) memory.lastKey = key ?: ""
+            if (it.isFocused) {
+                memory.lastKey = key ?: ""
+                if (key != null && key != MINI_KEY && !key.startsWith(RAIL_PREFIX)) memory.pageKey = key
+            }
             if (!it.isFocused) pressed = false
             onFocus(it.isFocused)
         }
         .onKeyEvent { event ->
             val native = event.nativeKeyEvent
             val code = native.keyCode
-            if (native.action == KeyEvent.ACTION_DOWN) memory.touched = true
+            if (native.action == KeyEvent.ACTION_DOWN) {
+                memory.touched = true
+                memory.target = null
+            }
             if (code == KeyEvent.KEYCODE_MENU && longClick != null) {
                 if (native.action == KeyEvent.ACTION_UP) longClick?.invoke()
                 return@onKeyEvent true

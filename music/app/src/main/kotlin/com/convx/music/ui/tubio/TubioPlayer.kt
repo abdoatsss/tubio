@@ -34,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -61,6 +62,7 @@ fun PlayerScreen(model: TubioViewModel, connection: PlayerConnection?, onBack: (
     val colors = LocalTubioColors.current
     val actions = LocalTubioActions.current
     val song = connection?.mediaMetadata?.collectAsState()?.value
+    val play = remember { FocusRequester() }
 
     Box(Modifier.fillMaxSize().background(Color(0xFF070709))) {
         TubioBackdrop(
@@ -121,10 +123,10 @@ fun PlayerScreen(model: TubioViewModel, connection: PlayerConnection?, onBack: (
 
         // Body: a 1120dp block, 44dp inside, with a 420dp column and a 44dp gap.
         Box(Modifier.padding(start = 124.dp, top = 98.dp, bottom = 40.dp).width(420.dp).fillMaxHeight()) {
-            PlayerControls(connection, Modifier.align(Alignment.Center))
+            PlayerControls(connection, play, Modifier.align(Alignment.Center))
         }
         Box(Modifier.padding(start = 588.dp, top = 98.dp, bottom = 40.dp).width(568.dp).fillMaxHeight()) {
-            PlayerPanel(connection, Modifier.align(Alignment.Center).fillMaxWidth().height(490.dp))
+            PlayerPanel(connection, play, Modifier.align(Alignment.Center).fillMaxWidth().height(490.dp))
         }
     }
 }
@@ -146,7 +148,7 @@ private fun ModePill(label: String, selected: Boolean, key: String, onClick: () 
 }
 
 @Composable
-private fun PlayerControls(connection: PlayerConnection, modifier: Modifier) {
+private fun PlayerControls(connection: PlayerConnection, play: FocusRequester, modifier: Modifier) {
     val colors = LocalTubioColors.current
     val actions = LocalTubioActions.current
     val song = connection.mediaMetadata.collectAsState().value ?: return
@@ -220,7 +222,9 @@ private fun PlayerControls(connection: PlayerConnection, modifier: Modifier) {
             TransportButton(TubioIcon.SkipBack, "pl/prev", filled = true, size = 21) { connection.seekToPrevious() }
             Box(
                 Modifier
-                    .tubioFocusable(radius = 28.dp, key = "pl/play", isDefault = true) { connection.togglePlayPause() }
+                    .tubioFocusable(radius = 28.dp, key = "pl/play", isDefault = true, requester = play) {
+                        connection.togglePlayPause()
+                    }
                     .size(56.dp)
                     .clip(CircleShape)
                     .background(colors.pillWhite),

@@ -31,59 +31,61 @@ import androidx.compose.ui.unit.dp
 
 /* ---------------------------------- Search ---------------------------------- */
 
-fun LazyListScope.searchResults(model: TubioViewModel, search: Load<SearchData>) {
-    item("search") { SearchSections(model, search) }
+fun LazyListScope.searchResults(
+    model: TubioViewModel,
+    actions: TubioActions,
+    search: Load<SearchData>,
+    chip: SearchChip,
+) {
+    val data = search.data
+    if (data == null) {
+        item("search-wait") { if (search.error != null) TubioStatus(search.error) else TubioSkeletonRow() }
+        return
+    }
+    fun wants(target: SearchChip) = chip == SearchChip.ALL || chip == target
+    fun shelf(target: SearchChip, key: String, title: String, items: List<MusicItem>) {
+        if (wants(target) && items.isNotEmpty()) item(key) { ShelfRow("search/$key", Shelf(title, items)) }
+    }
+
+    item("chips") { Chips(model, data, chip) }
+    shelf(SearchChip.ARTISTS, "artists", "Artists", data.artists)
+    if (wants(SearchChip.SONGS) && data.songs.isNotEmpty()) {
+        val songs = data.songs.take(if (chip == SearchChip.SONGS) 20 else 8)
+        item("songs-title") { SectionTitle("Songs") }
+        trackList("search/songs", songs) { song, _ -> song.song?.let(actions::playSong) }
+        item("songs-gap") { Spacer(Modifier.height(26.dp)) }
+    }
+    shelf(SearchChip.ALBUMS, "albums", "Albums", data.albums)
+    shelf(SearchChip.VIDEOS, "videos", "Music Videos", data.videos)
+    shelf(SearchChip.PLAYLISTS, "playlists", "Playlists", data.playlists)
+    if (data.songs.isEmpty() && data.artists.isEmpty() && data.albums.isEmpty() &&
+        data.videos.isEmpty() && data.playlists.isEmpty()
+    ) {
+        item("none") { TubioStatus("No results for “${model.submittedQuery}”.") }
+    }
 }
 
 @Composable
-private fun SearchSections(model: TubioViewModel, search: Load<SearchData>) {
-    val actions = LocalTubioActions.current
-    val data = search.data
-    if (data == null) {
-        if (search.error != null) TubioStatus(search.error) else TubioSkeletonRow()
-        return
-    }
-    val chip = model.chip
-    fun wants(target: SearchChip) = chip == SearchChip.ALL || chip == target
-    Column {
-        Row(
-            Modifier.padding(start = PAGE_START, top = 4.dp, bottom = 20.dp).focusSection(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            SearchChip.entries.forEach { entry ->
-                val count = when (entry) {
-                    SearchChip.ALL -> null
-                    SearchChip.SONGS -> data.songs.size
-                    SearchChip.ARTISTS -> data.artists.size
-                    SearchChip.ALBUMS -> data.albums.size
-                    SearchChip.VIDEOS -> data.videos.size
-                    SearchChip.PLAYLISTS -> data.playlists.size
-                }
-                Chip(
-                    if (count == null) entry.label else "${entry.label} ($count)",
-                    selected = chip == entry,
-                    key = "chip/${entry.name}",
-                    isDefault = entry == SearchChip.ALL,
-                ) { model.chip = entry }
+private fun Chips(model: TubioViewModel, data: SearchData, chip: SearchChip) {
+    Row(
+        Modifier.padding(start = PAGE_START, top = 4.dp, bottom = 20.dp).focusSection(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        SearchChip.entries.forEach { entry ->
+            val count = when (entry) {
+                SearchChip.ALL -> null
+                SearchChip.SONGS -> data.songs.size
+                SearchChip.ARTISTS -> data.artists.size
+                SearchChip.ALBUMS -> data.albums.size
+                SearchChip.VIDEOS -> data.videos.size
+                SearchChip.PLAYLISTS -> data.playlists.size
             }
-        }
-        if (wants(SearchChip.ARTISTS) && data.artists.isNotEmpty()) ShelfRow("search/artists", Shelf("Artists", data.artists))
-        if (wants(SearchChip.SONGS) && data.songs.isNotEmpty()) {
-            SectionTitle("Songs")
-            data.songs.take(if (chip == SearchChip.SONGS) 20 else 8).forEachIndexed { index, item ->
-                TrackRow(item, index + 1, "search/songs/${item.id}") { item.song?.let(actions::playSong) }
-            }
-            Spacer(Modifier.height(26.dp))
-        }
-        if (wants(SearchChip.ALBUMS) && data.albums.isNotEmpty()) ShelfRow("search/albums", Shelf("Albums", data.albums))
-        if (wants(SearchChip.VIDEOS) && data.videos.isNotEmpty()) ShelfRow("search/videos", Shelf("Music Videos", data.videos))
-        if (wants(SearchChip.PLAYLISTS) && data.playlists.isNotEmpty()) {
-            ShelfRow("search/playlists", Shelf("Playlists", data.playlists))
-        }
-        if (data.songs.isEmpty() && data.artists.isEmpty() && data.albums.isEmpty() &&
-            data.videos.isEmpty() && data.playlists.isEmpty()
-        ) {
-            TubioStatus("No results for “${model.submittedQuery}”.")
+            Chip(
+                if (count == null) entry.label else "${entry.label} ($count)",
+                selected = chip == entry,
+                key = "chip/${entry.name}",
+                isDefault = entry == SearchChip.ALL,
+            ) { model.chip = entry }
         }
     }
 }
@@ -117,67 +119,69 @@ private fun Chip(label: String, selected: Boolean, key: String, isDefault: Boole
 
 /* ---------------------------------- Library ---------------------------------- */
 
-fun LazyListScope.libraryContent(model: TubioViewModel, actions: TubioActions) {
-    item("library") { LibrarySections(model, actions) }
-}
-
-@Composable
-private fun LibrarySections(model: TubioViewModel, actions: TubioActions) {
-    val state = model.page("library") { actions.repository.library() }.value
+fun LazyListScope.libraryContent(model: TubioViewModel, actions: TubioActions, state: Load<LibraryData>) {
     val data = state.data
     if (data == null) {
-        if (state.error != null) TubioStatus(state.error) else TubioStatus("Loading your Music library…", loading = true)
+        item("library-wait") {
+            if (state.error != null) TubioStatus(state.error) else TubioStatus("Loading your Music library…", loading = true)
+        }
         return
     }
-    val colors = LocalTubioColors.current
-    Column {
-        if (!data.signedIn) {
+    if (!data.signedIn) {
+        item("sign-in") {
             HintStrip(
                 "Sign in with Google to sync your Liked Songs and YouTube playlists into Tubio Music.",
                 "Sign in",
             ) { model.push(Screen.SignIn) }
         }
-        if (data.liked.isNotEmpty()) {
+    }
+    if (data.liked.isNotEmpty()) {
+        item("liked-title") { LikedHeader { actions.playList("Liked Songs", data.liked) } }
+        trackList("lib/liked", data.liked.take(15)) { _, index -> actions.playList("Liked Songs", data.liked, index) }
+        item("liked-gap") { Spacer(Modifier.height(26.dp)) }
+    }
+    item("playlists-title") {
+        PlaylistsHeader { actions.show(Overlay.NamePlaylist { actions.createPlaylist(it) }) }
+    }
+    if (data.playlists.isEmpty()) {
+        item("no-playlists") { TubioStatus("No playlists saved yet.") }
+    } else {
+        val rows = data.playlists.chunked(4)
+        items(rows.size, key = { "playlists/$it" }) { index ->
             Row(
-                Modifier.padding(start = PAGE_START, end = PAGE_END, bottom = 12.dp).fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Modifier.padding(start = PAGE_START, bottom = if (index == rows.lastIndex) 30.dp else 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                TubioGlyph(TubioIcon.Heart, 18.dp, colors.textPrimary, filled = true)
-                TText("Liked Songs", tubioText(19f, FontWeight.SemiBold, spacing = -0.3f), Modifier.weight(1f))
-                TubioPill("Play Liked", icon = TubioIcon.Play, iconFilled = true, selected = true, height = 40.dp, key = "lib/play") {
-                    actions.playList("Liked Songs", data.liked)
-                }
-            }
-            data.liked.take(15).forEachIndexed { index, item ->
-                TrackRow(item, index + 1, "lib/liked/${item.id}") { actions.playList("Liked Songs", data.liked, index) }
-            }
-            Spacer(Modifier.height(26.dp))
-        }
-        Row(
-            Modifier.padding(start = PAGE_START, end = PAGE_END, bottom = 12.dp).fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TText("Your Playlists", tubioText(19f, FontWeight.SemiBold, spacing = -0.3f), Modifier.weight(1f))
-            TubioPill("New playlist", icon = TubioIcon.Plus, key = "lib/new") {
-                actions.show(Overlay.NamePlaylist { actions.createPlaylist(it) })
+                rows[index].forEach { PlaylistCard(it) { actions.open(it) } }
             }
         }
-        if (data.playlists.isEmpty()) {
-            TubioStatus("No playlists saved yet.")
-        } else {
-            Column(
-                Modifier.padding(start = PAGE_START, bottom = 30.dp).focusSection(),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
-            ) {
-                data.playlists.chunked(4).forEach { row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        row.forEach { PlaylistCard(it) { actions.open(it) } }
-                    }
-                }
-            }
-        }
-        if (data.recent.isNotEmpty()) ShelfRow("lib/recent", Shelf("Recently Played", data.recent))
+    }
+    if (data.recent.isNotEmpty()) {
+        item("recent") { ShelfRow("lib/recent", Shelf("Recently Played", data.recent)) }
+    }
+}
+
+@Composable
+private fun LikedHeader(onPlay: () -> Unit) {
+    Row(
+        Modifier.padding(start = PAGE_START, end = PAGE_END, bottom = 12.dp).fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        TubioGlyph(TubioIcon.Heart, 18.dp, LocalTubioColors.current.textPrimary, filled = true)
+        TText("Liked Songs", tubioText(19f, FontWeight.SemiBold, spacing = -0.3f), Modifier.weight(1f))
+        TubioPill("Play Liked", icon = TubioIcon.Play, iconFilled = true, selected = true, height = 40.dp, key = "lib/play", onClick = onPlay)
+    }
+}
+
+@Composable
+private fun PlaylistsHeader(onNew: () -> Unit) {
+    Row(
+        Modifier.padding(start = PAGE_START, end = PAGE_END, bottom = 12.dp).fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TText("Your Playlists", tubioText(19f, FontWeight.SemiBold, spacing = -0.3f), Modifier.weight(1f))
+        TubioPill("New playlist", icon = TubioIcon.Plus, key = "lib/new", onClick = onNew)
     }
 }
 
@@ -209,30 +213,21 @@ private fun PlaylistCard(item: MusicItem, onClick: () -> Unit) {
 
 /* ---------------------------------- Stats ---------------------------------- */
 
-fun LazyListScope.statsContent(model: TubioViewModel, actions: TubioActions) {
-    item("stats") { StatsSections(model, actions) }
-}
-
-private fun listeningTime(seconds: Long): String = when {
-    seconds < 60 -> "${seconds}s"
-    seconds < 3600 -> "${seconds / 60}m"
-    seconds % 3600 < 60 -> "${seconds / 3600}h"
-    else -> "${seconds / 3600}h ${(seconds % 3600) / 60}m"
-}
-
-@Composable
-private fun StatsSections(model: TubioViewModel, actions: TubioActions) {
-    val state = model.page("stats") { actions.repository.stats() }.value
+fun LazyListScope.statsContent(actions: TubioActions, state: Load<StatsData>) {
     val data = state.data
     if (data == null) {
-        if (state.error != null) TubioStatus(state.error) else TubioStatus("Loading…", loading = true)
+        item("stats-wait") {
+            if (state.error != null) TubioStatus(state.error) else TubioStatus("Loading…", loading = true)
+        }
         return
     }
     if (data.totalPlays == 0) {
-        TubioStatus("Play music in Tubio Music to see your listening time, top songs, and top artists.")
+        item("stats-none") {
+            TubioStatus("Play music in Tubio Music to see your listening time, top songs, and top artists.")
+        }
         return
     }
-    Column {
+    item("summary") {
         Row(
             Modifier.padding(start = PAGE_START, top = 4.dp, bottom = 28.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -241,14 +236,21 @@ private fun StatsSections(model: TubioViewModel, actions: TubioActions) {
             StatCard("Listening Time", listeningTime(data.totalSeconds))
             StatCard("Top Artist", data.topArtists.firstOrNull()?.title ?: "—")
         }
-        if (data.topArtists.isNotEmpty()) ShelfRow("stats/artists", Shelf("Top Artists", data.topArtists))
-        if (data.topSongs.isNotEmpty()) {
-            SectionTitle("Most Played Songs")
-            data.topSongs.forEachIndexed { index, item ->
-                TrackRow(item, index + 1, "stats/songs/${item.id}") { actions.playList("Most Played", data.topSongs, index) }
-            }
-        }
     }
+    if (data.topArtists.isNotEmpty()) {
+        item("top-artists") { ShelfRow("stats/artists", Shelf("Top Artists", data.topArtists)) }
+    }
+    if (data.topSongs.isNotEmpty()) {
+        item("top-songs-title") { SectionTitle("Most Played Songs") }
+        trackList("stats/songs", data.topSongs) { _, index -> actions.playList("Most Played", data.topSongs, index) }
+    }
+}
+
+private fun listeningTime(seconds: Long): String = when {
+    seconds < 60 -> "${seconds}s"
+    seconds < 3600 -> "${seconds / 60}m"
+    seconds % 3600 < 60 -> "${seconds / 3600}h"
+    else -> "${seconds / 3600}h ${(seconds % 3600) / 60}m"
 }
 
 @Composable

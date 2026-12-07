@@ -10,6 +10,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,11 +32,22 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key as keyCode
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -59,13 +71,11 @@ fun TubioRoot(activity: TubioMusicActivity, model: TubioViewModel, actions: Tubi
             model.stack.size > 1 -> model.pop()?.let { holder.removeState(it.key) }
             model.submittedQuery != null -> {
                 model.clearSearch()
-                focus.lastKey = "search"
-                focus.restore()
+                focus.restore("search")
             }
             model.tab != HubTab.HOME -> {
                 model.tab = HubTab.HOME
-                focus.lastKey = "tab/HOME"
-                focus.restore()
+                focus.restore("tab/HOME")
             }
             else -> activity.finish()
         }
@@ -94,6 +104,7 @@ fun TubioRoot(activity: TubioMusicActivity, model: TubioViewModel, actions: Tubi
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun ScreenContent(screen: Screen, model: TubioViewModel, connection: PlayerConnection?, onBack: () -> Unit) {
     val actions = LocalTubioActions.current
@@ -105,31 +116,37 @@ private fun ScreenContent(screen: Screen, model: TubioViewModel, connection: Pla
             onBack()
         }
         else -> Box(Modifier.fillMaxSize()) {
-            when (screen) {
-                Screen.Hub -> HubScreen(model)
-                is Screen.Artist -> ArtistScreen(model, screen.id, onBack)
-                is Screen.Album -> CollectionScreen(model, "album/${screen.id}", { repository.album(screen.id) }, onBack)
-                is Screen.Playlist -> CollectionScreen(model, "playlist/${screen.id}", { repository.playlist(screen.id) }, onBack)
-                is Screen.LocalPlaylist -> {
-                    val key = "local/${screen.id}"
-                    // Local playlists change as songs are saved to them.
-                    LaunchedEffect(key) { model.refresh(key) { repository.localPlaylist(screen.id, screen.title) } }
-                    CollectionScreen(model, key, { repository.localPlaylist(screen.id, screen.title) }, onBack)
+            // The page runs underneath the rail and the mini player, so the D-pad cannot find it
+            // from them by geometry. They are pointed at it, and it returns to where it was left.
+            val page = remember { FocusRequester() }
+            Box(Modifier.fillMaxSize().focusRequester(page).focusRestorer().focusGroup()) {
+                when (screen) {
+                    Screen.Hub -> HubScreen(model)
+                    is Screen.Artist -> ArtistScreen(model, screen.id, onBack)
+                    is Screen.Album -> CollectionScreen(model, "album/${screen.id}", { repository.album(screen.id) }, onBack)
+                    is Screen.Playlist -> CollectionScreen(model, "playlist/${screen.id}", { repository.playlist(screen.id) }, onBack)
+                    is Screen.LocalPlaylist -> {
+                        val key = "local/${screen.id}"
+                        // Local playlists change as songs are saved to them.
+                        LaunchedEffect(key) { model.refresh(key) { repository.localPlaylist(screen.id, screen.title) } }
+                        CollectionScreen(model, key, { repository.localPlaylist(screen.id, screen.title) }, onBack)
+                    }
+                    is Screen.MoodPage -> MoodScreen(model, screen, onBack)
+                    Screen.Player, Screen.SignIn -> Unit
                 }
-                is Screen.MoodPage -> MoodScreen(model, screen, onBack)
-                Screen.Player, Screen.SignIn -> Unit
             }
-            Rail(model, connection, Modifier.align(Alignment.CenterStart))
-            if (connection != null) MiniPlayer(connection, Modifier.align(Alignment.BottomEnd), actions::openPlayer)
+            Rail(model, connection, page, Modifier.align(Alignment.CenterStart))
+            if (connection != null) MiniPlayer(connection, page, Modifier.align(Alignment.BottomEnd), actions::openPlayer)
         }
     }
 }
 
 /** The floating rail of Tubio Desktop, with the destinations that exist inside music mode. */
 @Composable
-private fun Rail(model: TubioViewModel, connection: PlayerConnection?, modifier: Modifier) {
+private fun Rail(model: TubioViewModel, connection: PlayerConnection?, page: FocusRequester, modifier: Modifier) {
     val context = LocalContext.current
     val actions = LocalTubioActions.current
+    val memory = LocalFocusMemory.current
     val shape = CircleShape
     val logo = context.applicationInfo.loadIcon(context.packageManager)
     Box(
@@ -137,6 +154,16 @@ private fun Rail(model: TubioViewModel, connection: PlayerConnection?, modifier:
             .padding(start = 16.dp, top = 17.dp, bottom = 17.dp)
             .width(64.dp)
             .fillMaxHeight()
+            .onPreviewKeyEvent {
+                // Right goes back to exactly where you were; otherwise into the page's first element.
+                val back = memory.pageKey
+                if (back != null && it.keyCode == Key.DirectionRight && it.type == KeyEventType.KeyDown) {
+                    memory.restore(back)
+                    true
+                } else {
+                    false
+                }
+            }
             .clip(shape)
             .background(Color(0xE61E1F25))
             .border(1.dp, Color(0x24FFFFFF), shape),
@@ -147,30 +174,37 @@ private fun Rail(model: TubioViewModel, connection: PlayerConnection?, modifier:
         ) {
             AsyncImage(model = logo, contentDescription = null, modifier = Modifier.size(36.dp).clip(CircleShape))
             Spacer(Modifier.height(16.dp))
-            RailButton(TubioIcon.Search, "rail/search") {
+            RailButton(TubioIcon.Search, "rail/search", page) {
                 model.showHub()
                 model.editSearch = true
             }
-            RailButton(TubioIcon.Home, "rail/home") { TubioBridge.openTubio(context) }
-            RailButton(TubioIcon.Music, "rail/music", active = true) {
+            RailButton(TubioIcon.Home, "rail/home", page) { TubioBridge.openTubio(context) }
+            RailButton(TubioIcon.Music, "rail/music", page, active = true) {
                 if (connection?.mediaMetadata?.value != null) actions.openPlayer() else model.selectTab(HubTab.HOME)
             }
             Spacer(Modifier.height(42.dp))
-            RailButton(TubioIcon.History, "rail/history") { model.selectTab(HubTab.STATS) }
-            RailButton(TubioIcon.Playlists, "rail/playlists") { model.selectTab(HubTab.LIBRARY) }
+            RailButton(TubioIcon.History, "rail/history", page) { model.selectTab(HubTab.STATS) }
+            RailButton(TubioIcon.Playlists, "rail/playlists", page) { model.selectTab(HubTab.LIBRARY) }
             Spacer(Modifier.height(42.dp))
-            RailButton(TubioIcon.Compass, "rail/explore") { model.selectTab(HubTab.EXPLORE) }
-            RailButton(TubioIcon.Artist, "rail/account") { model.push(Screen.SignIn) }
+            RailButton(TubioIcon.Compass, "rail/explore", page) { model.selectTab(HubTab.EXPLORE) }
+            RailButton(TubioIcon.Artist, "rail/account", page) { model.push(Screen.SignIn) }
         }
     }
 }
 
 @Composable
-private fun RailButton(icon: TubioIcon, key: String, active: Boolean = false, onClick: () -> Unit) {
+private fun RailButton(
+    icon: TubioIcon,
+    key: String,
+    page: FocusRequester,
+    active: Boolean = false,
+    onClick: () -> Unit,
+) {
     val colors = LocalTubioColors.current
     Box(
         Modifier
             .padding(vertical = 7.dp)
+            .focusProperties { right = page }
             .tubioFocusable(radius = 18.dp, key = key, ringOffset = 3.dp, onClick = onClick)
             .size(36.dp)
             .clip(CircleShape)
@@ -183,7 +217,7 @@ private fun RailButton(icon: TubioIcon, key: String, active: Boolean = false, on
 
 /** The desktop's floating now-playing card; OK returns to the player. */
 @Composable
-private fun MiniPlayer(connection: PlayerConnection, modifier: Modifier, onOpen: () -> Unit) {
+private fun MiniPlayer(connection: PlayerConnection, page: FocusRequester, modifier: Modifier, onOpen: () -> Unit) {
     val song = connection.mediaMetadata.collectAsState().value ?: return
     val playing by connection.isPlaying.collectAsState()
     val colors = LocalTubioColors.current
@@ -192,7 +226,11 @@ private fun MiniPlayer(connection: PlayerConnection, modifier: Modifier, onOpen:
         modifier
             .padding(end = 20.dp, bottom = 20.dp)
             .width(300.dp)
-            .tubioFocusable(radius = 16.dp, key = "mini", scale = 1.04f, onClick = onOpen)
+            .focusProperties {
+                up = page
+                left = page
+            }
+            .tubioFocusable(radius = 16.dp, key = MINI_KEY, scale = 1.04f, onClick = onOpen)
             .glass(shape)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
