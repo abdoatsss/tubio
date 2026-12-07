@@ -8,11 +8,6 @@
 <p align="center"><b>A calm, cinematic YouTube client for Android TV.</b></p>
 
 <p align="center">
-  🤍 <b>Enjoying Tubio? <a href="https://buymeacoffee.com/abdoatsss">Support my work on Buy Me a Coffee</a></b> 🤍<br>
-  <sub>Tubio is free, has no ads and no tracking. Every coffee helps keep it that way.</sub>
-</p>
-
-<p align="center">
   <img src="screenshots/home.jpg" alt="Home screen" width="100%">
 </p>
 
