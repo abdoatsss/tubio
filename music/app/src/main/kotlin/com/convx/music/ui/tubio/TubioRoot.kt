@@ -151,6 +151,7 @@ private fun Rail(model: TubioViewModel, connection: PlayerConnection?, page: Foc
     val memory = LocalFocusMemory.current
     val shape = CircleShape
     val logo = context.applicationInfo.loadIcon(context.packageManager)
+    val hideLogo = remember { TubioBridge.embeddedCallbacks?.hideLogo(context) == true }
     Box(
         modifier
             .padding(start = 16.dp, top = 17.dp, bottom = 17.dp)
@@ -174,7 +175,9 @@ private fun Rail(model: TubioViewModel, connection: PlayerConnection?, page: Foc
             Modifier.fillMaxWidth().padding(top = 16.dp).focusSection(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            AsyncImage(model = logo, contentDescription = null, modifier = Modifier.size(36.dp).clip(CircleShape))
+            if (!hideLogo) {
+                AsyncImage(model = logo, contentDescription = null, modifier = Modifier.size(36.dp).clip(CircleShape))
+            }
             Spacer(Modifier.height(16.dp))
             RailButton(TubioIcon.Search, "rail/search", page) {
                 model.showHub()
@@ -184,11 +187,13 @@ private fun Rail(model: TubioViewModel, connection: PlayerConnection?, page: Foc
             RailButton(TubioIcon.Music, "rail/music", page, active = true) {
                 if (connection?.mediaMetadata?.value != null) actions.openPlayer() else model.selectTab(HubTab.HOME)
             }
-            Spacer(Modifier.height(42.dp))
+            Spacer(Modifier.height(26.dp))
             RailButton(TubioIcon.History, "rail/history", page) { model.selectTab(HubTab.STATS) }
             RailButton(TubioIcon.Playlists, "rail/playlists", page) { model.selectTab(HubTab.LIBRARY) }
-            Spacer(Modifier.height(42.dp))
+            Spacer(Modifier.height(26.dp))
             RailButton(TubioIcon.Compass, "rail/explore", page) { model.selectTab(HubTab.EXPLORE) }
+            // Connect a phone with a TV code; casts from YouTube Music then play here
+            RailButton(TubioIcon.Cast, "rail/link", page) { TubioBridge.embeddedCallbacks?.linkPhone(context) }
             RailButton(TubioIcon.Artist, "rail/account", page) { actions.signIn() }
         }
     }

@@ -126,6 +126,18 @@ public class MainApplication extends MultiDexApplication implements Configuratio
             public int[] paletteColors(@NonNull Context context) {
                 return resolveMusicPalette(context);
             }
+
+            @Override
+            public void linkPhone(@NonNull Context context) {
+                com.liskovsoft.smartyoutubetv2.common.app.presenters.settings.RemoteControlSettingsPresenter.instance(context)
+                        .linkWithCode(com.liskovsoft.smartyoutubetv2.common.utils.CastSource.MUSIC);
+            }
+
+            @Override
+            public boolean hideLogo(@NonNull Context context) {
+                return com.liskovsoft.smartyoutubetv2.common.prefs.MainUIData.instance(context)
+                        .isUiTweakEnabled(com.liskovsoft.smartyoutubetv2.common.prefs.MainUIData.UI_TWEAK_HIDE_LOGO);
+            }
         });
 
         TubioBridge.setAccount(new TubioMusicAccount());
@@ -161,6 +173,29 @@ public class MainApplication extends MultiDexApplication implements Configuratio
             @Override
             public void pauseMusic(@NonNull Context context) {
                 TubioMusicRuntime.pausePlayback();
+            }
+
+            @Override
+            public boolean isMusicActive(@NonNull Context context) {
+                if (com.convx.music.ui.tubio.TubioMusicActivity.getVisible()) {
+                    return true;
+                }
+                // Music playing in the background and no video on screen: a phone cast is meant for music
+                PlaybackView playbackView = PlaybackPresenter.instance(context).getView();
+                return TubioMusicRuntime.isPlaying() && (playbackView == null || !playbackView.isPlaying());
+            }
+
+            @Override
+            public void musicCommand(int command, long argument) {
+                TubioMusicRuntime.remoteCommand(command, argument);
+            }
+
+            @Override
+            public void musicState(@NonNull TubioMusicLauncher.StateCallback callback) {
+                TubioMusicRuntime.remoteState((videoId, positionMs, durationMs, playing) -> {
+                    callback.onState(videoId, positionMs, durationMs, playing);
+                    return kotlin.Unit.INSTANCE;
+                });
             }
         });
 

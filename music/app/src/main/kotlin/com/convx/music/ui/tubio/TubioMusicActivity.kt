@@ -92,7 +92,13 @@ class TubioMusicActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        visible = true
         actions?.refreshAccount()
+    }
+
+    override fun onPause() {
+        visible = false
+        super.onPause()
     }
 
     override fun onStop() {
@@ -137,5 +143,13 @@ class TubioMusicActivity : ComponentActivity() {
         super.finish()
         @Suppress("DEPRECATION")
         overridePendingTransition(R.anim.convx_page_pop_enter, R.anim.convx_page_pop_exit)
+    }
+
+    companion object {
+        /** True while Tubio Music is the foreground screen; phone casts are routed to it then. */
+        @Volatile
+        @JvmStatic
+        var visible = false
+            private set
     }
 }

@@ -21,6 +21,8 @@ import com.liskovsoft.smartyoutubetv2.common.app.models.playback.manager.PlayerU
 import com.liskovsoft.smartyoutubetv2.common.exoplayer.selector.FormatItem;
 import com.liskovsoft.smartyoutubetv2.common.prefs.common.DataChangeBase.OnDataChange;
 import com.liskovsoft.smartyoutubetv2.common.prefs.RemoteControlData;
+import com.liskovsoft.smartyoutubetv2.common.utils.CastSource;
+import com.liskovsoft.smartyoutubetv2.common.utils.TubioMusicLauncher;
 import com.liskovsoft.smartyoutubetv2.common.utils.Utils;
 import com.liskovsoft.youtubeapi.service.YouTubeServiceManager;
 import io.reactivex.disposables.Disposable;
@@ -292,6 +294,84 @@ public class RemoteController extends BasePlayerController implements OnDataChan
         Utils.removeCallbacks(mStartListeningInt, mRelisten);
     }
 
+    /**
+     * TUBIO: casts from the YouTube Music app go to Tubio Music, casts from YouTube go to the video player
+     * (see {@link CastSource}). When the sender is unknown, music gets the cast only while it is on screen.
+     * Returns true when the command was handled by music.
+     */
+    private boolean processByMusic(Command command) {
+        Context context = getContext();
+        int type = command.getType();
+        if (context == null || !TubioMusicLauncher.isInstalled(context)) {
+            return false;
+        }
+
+        int source = CastSource.current(context);
+        boolean opening = type == Command.TYPE_OPEN_VIDEO || type == Command.TYPE_SUBTITLES;
+        boolean toMusic;
+        if (source == CastSource.MUSIC) {
+            // A new song always opens music; transport commands go to music unless a video player is showing
+            toMusic = opening || getPlayer() == null;
+        } else if (source == CastSource.VIDEO) {
+            toMusic = false;
+        } else {
+            toMusic = getPlayer() == null && TubioMusicLauncher.isMusicActive(context);
+        }
+        if (!toMusic) {
+            return false;
+        }
+
+        switch (type) {
+            case Command.TYPE_OPEN_VIDEO:
+            case Command.TYPE_SUBTITLES:
+                if (command.getVideoId() == null) {
+                    return false;
+                }
+                TubioMusicLauncher.launch(context, command.getVideoId(), command.getPlaylistId());
+                if (command.getCurrentTimeMs() > 1_000) {
+                    Utils.postDelayed(() -> TubioMusicLauncher.musicCommand(TubioMusicLauncher.CMD_SEEK, command.getCurrentTimeMs()), 2_500);
+                }
+                break;
+            case Command.TYPE_PLAY:
+                TubioMusicLauncher.musicCommand(TubioMusicLauncher.CMD_PLAY, 0);
+                break;
+            case Command.TYPE_PAUSE:
+                TubioMusicLauncher.musicCommand(TubioMusicLauncher.CMD_PAUSE, 0);
+                break;
+            case Command.TYPE_NEXT:
+                TubioMusicLauncher.musicCommand(TubioMusicLauncher.CMD_NEXT, 0);
+                break;
+            case Command.TYPE_PREVIOUS:
+                TubioMusicLauncher.musicCommand(TubioMusicLauncher.CMD_PREVIOUS, 0);
+                break;
+            case Command.TYPE_SEEK:
+                TubioMusicLauncher.musicCommand(TubioMusicLauncher.CMD_SEEK, command.getCurrentTimeMs());
+                break;
+            case Command.TYPE_STOP:
+                TubioMusicLauncher.musicCommand(TubioMusicLauncher.CMD_STOP, 0);
+                break;
+            case Command.TYPE_GET_STATE:
+                break;
+            default:
+                return false;
+        }
+
+        // Tell the phone what music is doing (after the command had a moment to apply)
+        Utils.postDelayed(this::postMusicState, opening ? 1_800 : 300);
+        return true;
+    }
+
+    private void postMusicState() {
+        TubioMusicLauncher.musicState((videoId, positionMs, durationMs, playing) -> {
+            int state = playing ? RemoteControlService.STATE_PLAYING : RemoteControlService.STATE_PAUSED;
+            if (videoId != null) {
+                postStartPlaying(videoId, positionMs, durationMs, state);
+            } else {
+                postState(positionMs, durationMs, state);
+            }
+        });
+    }
+
     private void processCommand(Command command) {
         switch (command.getType()) {
             case Command.TYPE_IDLE:
@@ -307,6 +387,10 @@ public class RemoteController extends BasePlayerController implements OnDataChan
         }
 
         Log.d(TAG, "Is remote connected: %s, command type: %s", mConnected, command.getType());
+
+        if (processByMusic(command)) {
+            return;
+        }
 
         switch (command.getType()) {
             case Command.TYPE_OPEN_VIDEO:

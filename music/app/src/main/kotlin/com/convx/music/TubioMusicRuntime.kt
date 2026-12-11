@@ -250,6 +250,15 @@ object TubioMusicRuntime {
         MusicService.pauseIfRunning()
     }
 
+    @JvmStatic
+    fun isPlaying(): Boolean = MusicService.isPlayingNow()
+
+    @JvmStatic
+    fun remoteCommand(command: Int, argument: Long) = MusicService.remoteCommand(command, argument)
+
+    @JvmStatic
+    fun remoteState(callback: (String?, Long, Long, Boolean) -> Unit) = MusicService.remoteState(callback)
+
     suspend fun forgetAccount(context: Context) {
         Timber.d("forgetAccount: Starting logout process")
 

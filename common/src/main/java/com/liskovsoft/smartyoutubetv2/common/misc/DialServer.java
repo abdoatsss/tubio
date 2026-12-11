@@ -1,6 +1,7 @@
 package com.liskovsoft.smartyoutubetv2.common.misc;
 
 import android.content.Context;
+import com.liskovsoft.smartyoutubetv2.common.utils.CastSource;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
@@ -432,7 +433,12 @@ public class DialServer {
             } else if ("GET".equals(method) && stripSlash(path).equals(appPath)) {
                 respond(out, "200 OK", "text/xml; charset=utf-8", appStatus(), null);
             } else if ("POST".equals(method) && stripSlash(path).equals(appPath)) {
-                String pairingCode = parseForm(body).get("pairingCode");
+                java.util.Map<String, String> form = parseForm(body);
+                String pairingCode = form.get("pairingCode");
+                // TUBIO: the YouTube Music app launches with theme=m, YouTube with theme=cl. Remember who is casting.
+                if (pairingCode != null) {
+                    CastSource.tagFromDialTheme(mContext, form.get("theme"));
+                }
                 mAppRunning = true;
                 respond(out, "201 Created", null, null, Collections.singletonMap("Location", base + appPath + "/run"));
                 onLaunch(pairingCode);

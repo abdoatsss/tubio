@@ -717,6 +717,12 @@ public class BrowseFragment extends BrowseSupportFragment implements BrowseView,
 
         Drawable bridgeIcon = Utils.getDrawable(getContext(), splashPresenter.getBridgePackageName(), "app_icon");
 
+        // TUBIO: the logo can be switched off in Settings > Appearance. A transparent badge keeps the title text hidden.
+        if (MainUIData.instance(getContext()).isUiTweakEnabled(MainUIData.UI_TWEAK_HIDE_LOGO)) {
+            setBadgeDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
+            return;
+        }
+
         // Top right corner logo. TUBIO: big wordmark on every theme (some color schemes have no logo attr)
         setBadgeDrawable(bridgeIcon != null ? bridgeIcon : ContextCompat.getDrawable(getContext(), appLogoRes > 0 ? appLogoRes : R.mipmap.app_logo));
     }

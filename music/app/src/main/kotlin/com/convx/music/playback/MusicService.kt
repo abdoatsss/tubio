@@ -4377,6 +4377,48 @@ class MusicService :
         @Volatile
         private var activeInstance: MusicService? = null
 
+        /** True when the service has a player that is currently playing. Any thread. */
+        @JvmStatic
+        fun isPlayingNow(): Boolean = activeInstance?.let { runCatching { it.player.isPlaying }.getOrDefault(false) } ?: false
+
+        /** Phone-cast transport control ([com.convx.music.TubioMusicRuntime.remoteCommand]). */
+        @JvmStatic
+        fun remoteCommand(command: Int, argument: Long) {
+            val run = Runnable {
+                val p = activeInstance?.player ?: return@Runnable
+                when (command) {
+                    1 -> p.play()
+                    2 -> p.pause()
+                    3 -> p.seekToNextMediaItem()
+                    4 -> p.seekToPreviousMediaItem()
+                    5 -> p.seekTo(argument.coerceAtLeast(0L))
+                    6 -> p.stop()
+                }
+            }
+            if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) run.run()
+            else android.os.Handler(android.os.Looper.getMainLooper()).post(run)
+        }
+
+        /** Reads (videoId, position, duration, playing) on the main thread and hands it to [callback]. */
+        @JvmStatic
+        fun remoteState(callback: (String?, Long, Long, Boolean) -> Unit) {
+            val read = Runnable {
+                val p = activeInstance?.player
+                if (p == null) {
+                    callback(null, -1L, -1L, false)
+                } else {
+                    callback(
+                        p.currentMediaItem?.mediaId,
+                        p.currentPosition.coerceAtLeast(0L),
+                        p.duration.takeIf { it > 0L } ?: -1L,
+                        p.isPlaying,
+                    )
+                }
+            }
+            if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) read.run()
+            else android.os.Handler(android.os.Looper.getMainLooper()).post(read)
+        }
+
         @JvmStatic
         fun pauseIfRunning() {
             val instance = activeInstance ?: return

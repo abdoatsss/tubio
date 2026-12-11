@@ -107,6 +107,17 @@ public class MainUISettingsPresenter extends BasePresenter<Void> {
                 },
                 !mMainUIData.isUiTweakEnabled(MainUIData.UI_TWEAK_HIDE_TAB_BAR)));
 
+        options.add(UiOptionItem.from(getContext().getString(R.string.tubio_settings_show_logo),
+                option -> {
+                    if (option.isSelected()) {
+                        mMainUIData.setUiTweakDisabled(MainUIData.UI_TWEAK_HIDE_LOGO);
+                    } else {
+                        mMainUIData.setUiTweakEnabled(MainUIData.UI_TWEAK_HIDE_LOGO);
+                    }
+                    mRestartApp = true;
+                },
+                !mMainUIData.isUiTweakEnabled(MainUIData.UI_TWEAK_HIDE_LOGO)));
+
         settingsPresenter.appendCheckedCategory(getContext().getString(R.string.tubio_settings_home_screen), options);
     }
 

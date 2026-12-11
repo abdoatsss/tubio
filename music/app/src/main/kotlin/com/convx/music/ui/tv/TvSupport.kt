@@ -27,6 +27,12 @@ object TubioBridge {
          * light glass fill, panel fill, capsule fill, accent. Null keeps Tubio Music on Graphite.
          */
         fun paletteColors(context: Context): IntArray?
+
+        /** True when the user switched the Tubio logo off in Tubio's Settings > Appearance. */
+        fun hideLogo(context: Context): Boolean
+
+        /** Shows the TV code a phone enters in YouTube Music ("Link with TV code"), same flow as in Tubio's cast settings. */
+        fun linkPhone(context: Context)
     }
 
     /** One song or playlist of the Tubio account. */

@@ -54,7 +54,11 @@ public class AppDataSourceManager {
         settingItems.add(new SettingsItem(
                 context.getString(R.string.tubio_settings_link_phone), () -> RemoteControlSettingsPresenter.instance(context).show(), R.drawable.settings_cast));
         settingItems.add(new SettingsItem(
+                context.getString(R.string.settings_language_country), () -> LanguageSettingsPresenter.instance(context).show(), R.drawable.settings_language));
+        settingItems.add(new SettingsItem(
                 context.getString(R.string.content_block_provider), () -> SponsorBlockSettingsPresenter.instance(context).show(), R.drawable.settings_block));
+        settingItems.add(new SettingsItem(
+                context.getString(R.string.app_backup_restore), () -> BackupSettingsPresenter.instance(context).show(), R.drawable.settings_backup));
         settingItems.add(new SettingsItem(
                 context.getString(R.string.tubio_settings_advanced), () -> AdvancedSettingsPresenter.instance(context).show(), R.drawable.settings_app));
 

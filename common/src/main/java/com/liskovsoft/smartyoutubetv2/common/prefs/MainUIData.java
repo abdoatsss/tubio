@@ -77,6 +77,8 @@ public class MainUIData extends DataChangeBase implements ProfileChangeListener 
     public static final long UI_TWEAK_SPOTLIGHT_EVERY_ROW = 1 << 1;
     /** TUBIO: hide the tab bar at the top of the home screen (the sidebar stays on LEFT / BACK) */
     public static final long UI_TWEAK_HIDE_TAB_BAR = 1 << 2;
+    /** TUBIO: hide the big Tubio logo in the top corner (video home and Tubio Music) */
+    public static final long UI_TWEAK_HIDE_LOGO = 1 << 3;
     public static final long MENU_ITEM_DEFAULT = MENU_ITEM_PIN_TO_SIDEBAR | MENU_ITEM_NOT_INTERESTED | MENU_ITEM_NOT_RECOMMEND_CHANNEL
             | MENU_ITEM_REMOVE_FROM_HISTORY | MENU_ITEM_BLOCK_CHANNEL | MENU_ITEM_MOVE_SECTION_UP | MENU_ITEM_MOVE_SECTION_DOWN
             | MENU_ITEM_RENAME_SECTION | MENU_ITEM_SAVE_REMOVE_PLAYLIST | MENU_ITEM_ADD_TO_PLAYLIST | MENU_ITEM_CREATE_PLAYLIST
