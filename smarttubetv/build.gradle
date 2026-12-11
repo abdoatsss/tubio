@@ -30,8 +30,8 @@ android {
         minSdkVersion 26 // Android 8.0+ (required by embedded Tubio Music Compose/Media3 modules)
         targetSdkVersion project.properties.compileSdkVersion
         missingDimensionStrategy 'default', 'stfdroid'
-        versionCode 2482
-        versionName "1.0.5"
+        versionCode 2483
+        versionName "1.0.6"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField "long", "TIMESTAMP", System.currentTimeMillis() + "L"
 
